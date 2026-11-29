@@ -1,4 +1,4 @@
-*! version 1.1.0  23nov2026 nwsbm
+*! version 1.1.1  29nov2026 nwsbm
 * Copyright (C) 2026 Thomas U. Grund
 * This file is part of nwsbm, a Stata package for stochastic block models. It follows the variational EM and the ICL of the R packages
 * blockmodels and sbm and is written independently.
@@ -356,6 +356,9 @@ program _nwsbm_generate
 		di as error "variable {bf:`stub'} already exists; specify {bf:replace}"
 		exit 110
 	}
+	* the labels are written by row position: the rows must be in the node order of the network (an empty data set has
+	* no order to restore)
+	if _N > 0 _nwrowalign `e(network)'
 	* dropping the only variable of a dataset also removes its observations: drop first, then make sure there are n rows
 	capture drop `stub'
 	forvalues k = 1/`q' {

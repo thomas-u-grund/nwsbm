@@ -1,4 +1,4 @@
-*! version 1.1.0  23nov2026 nwsbmplot
+*! version 1.1.1  29nov2026 nwsbmplot
 * Copyright (C) 2026 Thomas U. Grund. Part of nwsbm; GNU GPL-3 (see LICENSE).
 capture program drop nwsbmplot
 program nwsbmplot
@@ -479,6 +479,7 @@ program _nwsbmplot_alab, rclass
 		di as error "actorlabels(): the data set has `=_N' observations; one per actor of {bf:`e(network)'} (`nodes') is needed"
 		exit 198
 	}
+	_nwrowalign `e(network)'
 	if `two' mata: sbm_setidx(`netobj'->get_modes())
 	mata: SbmActLab("`lbs'", `two', `srt')
 	return local xlab `"`__xlab'"'

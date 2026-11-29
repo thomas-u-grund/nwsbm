@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1] - 2026-11-29
+
+### Fixed
+- On data that were not in node order (after `sort` or `merge`), node variables were read or written row by row:
+  `generate()` put block labels on the wrong rows, and `nwsbmplot` could label the wrong nodes. The rows are now
+  matched to the nodes by name. Test `cscripts/test_nwsbm_rowalign.do`.
+
 ## [1.1.0] - 2026-11-23
 - **Results that change.** The default number of random starts for the plain one-mode Bernoulli model (no covariates, no degree correction, no `icl(exact)`) with up to 500 actors is now `restarts(2)` instead of `restarts(10)`. Fits of such networks with default settings can therefore differ from earlier versions (the random starts are seed-dependent). `restarts(10)` reproduces the earlier default. All other models (Poisson, Gaussian, covariates, degree correction, two-mode, `icl(exact)`) and networks above 500 actors keep their defaults and their results.
 - Speed: about 2 times faster for the networks affected (55% of the computing time in the grid below, 2.2 times faster in an independent replication). The spectral, split and merge starts and the merge pass are unchanged.
