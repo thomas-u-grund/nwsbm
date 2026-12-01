@@ -1,10 +1,13 @@
 {smcl}
-{* *! version 1.1.1  29nov2026 author: Thomas Grund}{...}
+{* *! version 1.1.2  01dec2026 author: Thomas Grund}{...}
+
+
 {title:Title}
 
 {p2colset 9 20 27 2}{...}
 {p2col :nwsbmplot  {hline 2}}Plots after nwsbm: blocked matrix, expected ties, memberships, block graph, ICL path{p_end}
 {p2colreset}{...}
+
 
 {title:Syntax}
 
@@ -32,6 +35,7 @@
 {synopt :{it:twoway_options}}other options of {helpb twoway}, such as {cmd:xtitle()} or {cmd:ytitle()}; they come last and override the defaults. Titles and axis titles are black by default; the axes of matrix and expected are titled "block of sender" and "block of receiver" ("block of mode 1" and "block of mode 2" for a two-mode network){p_end}
 {synoptline}
 
+
 {title:Description}
 
 {pstd}
@@ -49,8 +53,12 @@ The {cmd:blocks} plot draws the blocks as nodes (size proportional to the number
 {pstd}
 The {cmd:icl} plot draws the ICL of every fitted number of blocks and marks the selected one (a diamond). With {cmd:icl(exact)} it draws the exact ICL and the ICL of {cmd:blockmodels} ({cmd:e(ICLbm)}, right axis). For a two-mode network there is one line per number of blocks of mode 2 over the number of blocks of mode 1. It needs at least two fitted numbers of blocks ({cmd:maxblocks()}) and works without the network or the memberships in memory.
 
+
 {title:Examples}
 
+{phang2}{cmd:. nwclear}{p_end}
+{phang2}{cmd:. set seed 1}{p_end}
+{phang2}{cmd:. nwrandom 120, prob(0.1) name(g) undirected}{p_end}
 {phang2}{cmd:. nwsbm g, maxblocks(6) seed(1)}{p_end}
 {phang2}{cmd:. nwsbmplot, shade}{p_end}
 {phang2}{cmd:. nwsbmplot, type(blocks) colors(navy maroon forest_green)}{p_end}
@@ -58,10 +66,17 @@ The {cmd:icl} plot draws the ICL of every fitted number of blocks and marks the 
 {phang2}{cmd:. nwsbmplot, type(membership)}{p_end}
 {phang2}{cmd:. nwsbmplot, type(icl) export(icl.png)}{p_end}
 
+
+{title:Compiled plugin, manual and version}
+
+{pstd}
+See {help nwsbm##plugin:compiled plugin and Mata library}, {help nwsbm##manual:manual} and {help nwsbm##version:version} in {help nwsbm}.
+
+
 {title:Also see}
 
 {pstd}
 {help nwsbm}, {help nwplotmatrix}
 
 {hline}
-{pstd}{it:nwsbm version 1.1.1, 29 November 2026}{p_end}{* nwversion}
+{pstd}{it:nwsbm version 1.1.2, 1 December 2026}{p_end}{* nwversion}

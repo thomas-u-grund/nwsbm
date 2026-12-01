@@ -1,10 +1,13 @@
 {smcl}
-{* *! version 1.1.1  29nov2026 author: Thomas Grund}{...}
+{* *! version 1.1.2  01dec2026 author: Thomas Grund}{...}
+
+
 {title:Title}
 
 {p2colset 9 17 24 2}{...}
 {p2col :nwsbm  {hline 2}}Stochastic block models for networks, fitted by variational EM{p_end}
 {p2colreset}{...}
+
 
 {title:Syntax}
 
@@ -46,6 +49,7 @@
 {synopt :{opt nodis:play}}suppress the output{p_end}
 {synoptline}
 
+
 {title:Description}
 
 {pstd}
@@ -85,15 +89,6 @@ The ICL printed by default is therefore the approximation of {cmd:blockmodels} a
 {pstd}
 The block labels are arbitrary; with {opt orderblocks} the blocks are numbered by decreasing size (the number of actors by most probable block; for a two-mode network each mode separately), all results ({cmd:e(pi)}, {cmd:e(alpha)}, {cmd:e(blocksize)}, {cmd:e(sigma2_block)} and the memberships of {opt generate()}) follow that order. Without covariates the cost of an iteration grows with the number of ties and blocks, not with the square of the number of actors, but each Q is started many times: reduce {opt restarts()}, or try {opt fast} and compare it with a fit without it, for large networks.
 
-{title:Results}
-
-{pstd}
-Scalars: {cmd:e(N)} actors, {cmd:e(Q)} selected blocks (for a two-mode network {cmd:e(Q1)} and {cmd:e(Q2)}, {cmd:e(N1)} and {cmd:e(N2)} actors of the two modes; {cmd:e(Q)} equals {cmd:e(Q1)}), {cmd:e(ICL)}, {cmd:e(J)} (lower bound), {cmd:e(PL)}, {cmd:e(H)} (entropy of the memberships), {cmd:e(npar)}, {cmd:e(directed)}, {cmd:e(n_missing)} pairs with a missing tie, {cmd:e(sigma2)} (Gaussian), {cmd:e(ICLbm)} (with {cmd:icl(exact)}), {cmd:e(seed)}, {cmd:e(restarts)} (the number used), {cmd:e(ncov)} number of covariates.
-Macros: {cmd:e(cmd)}, {cmd:e(model)}, {cmd:e(network)}, {cmd:e(degreecorrected)}, {cmd:e(icltype)}, {cmd:e(covariates)} (names of the covariates), {cmd:e(blockvar)}, {cmd:e(greedy)}, {cmd:e(membership)} ({cmd:SBM} directed, {cmd:SBM_sym} undirected, {cmd:LBM} two-mode, the names used by {cmd:blockmodels}).
-Matrices: {cmd:e(pi)} (block connectivity from a row block to a column block: tie probability, expected tie value or mean; Q x Q, or Q1 x Q2 for a two-mode network; for the degree-corrected model the rate that multiplies the degree parameters), {cmd:e(alpha)} (block proportions; {cmd:e(alpha2)} for mode 2), {cmd:e(blocksize)} (actors by most probable block; {cmd:e(blocksize2)}), {cmd:e(ICLtable)} (one row per fitted Q or pair of block numbers), {cmd:e(beta)} (1 x p coefficients of the covariates; with the names {it:netname}, {cmd:abs_}{it:var}, {cmd:same_}{it:var}, {cmd:diff_}{it:var}), {cmd:e(se_beta)} and {cmd:e(V_beta)} (standard errors and variance matrix of the coefficients, conditional on the memberships), {cmd:e(sigma2_block)} (with {opt blockvar}: variance of every pair of blocks, laid out as {cmd:e(pi)}; {cmd:e(sigma2)} is then the pooled residual variance).
-
-{pstd}
-The membership probabilities are not stored in a Stata matrix (a matrix holds at most 800 rows in Stata BE); use {opt generate()}, also after a fit by typing {cmd:nwsbm, generate(}{it:stub}{cmd:)}. In a two-mode network the nwcommands convention puts the columns of the wide matrix into mode 1.
 
 {title:Postestimation}
 
@@ -103,29 +98,42 @@ The membership probabilities are not stored in a Stata matrix (a matrix holds at
 {pstd}
 {cmd:estat icl} lists the ICL, J, PL, H and number of parameters of every fitted Q (returned in {cmd:r(table)}); {cmd:estat blocks} lists size, proportion and within-block connectivity (two-mode: mean tie value) of the blocks (returned in {cmd:r(blocks)}, {cmd:r(blocks2)}). {help nwsbmplot} draws the blocked adjacency matrix and the block graph.
 
-{title:Examples}
-
-{phang2}{cmd:. nwrandom 120, prob(0.1) name(g) undirected}{p_end}
-{phang2}{cmd:. nwsbm g, maxblocks(6) seed(1) generate(blk)}{p_end}
-{phang2}{cmd:. nwsbm g, blocks(3) seed(1) generate(b3)}{p_end}
-{phang2}{cmd:. matrix list e(pi)}{p_end}
-{phang2}{cmd:. nwsbm g, model(poisson) degreecorrected maxblocks(6) icl(exact) greedy}{p_end}
-{phang2}{cmd:. nwsbm g, model(gaussian) blockvar maxblocks(5) orderblocks}{p_end}
-{phang2}{cmd:. nwsbm g, model(poisson) maxblocks(5) covariates(distance) absdiff(age) same(gender)}{p_end}
-{phang2}{cmd:. matrix list e(beta)}{p_end}
-{phang2}{cmd:. estat blocks}{p_end}
-{phang2}{cmd:. nwsbmplot, shade}{p_end}
 
 {title:Not in this version}
 
 {pstd}
 Multiplex and dynamic networks, zero-inflated models and covariates with the degree-corrected model or with {opt blockvar} are not available.
 
-{title:Manual}
+
+{title:Examples}
+
+{phang2}{cmd:. nwclear}{p_end}
+{phang2}{cmd:. set seed 1}{p_end}
+{phang2}{cmd:. nwrandom 120, prob(0.1) name(g) undirected}{p_end}
+{phang2}{cmd:. nwsbm g, maxblocks(6) seed(1) generate(blk)}{p_end}
+{phang2}{cmd:. nwsbm g, blocks(3) seed(1) generate(b3)}{p_end}
+{phang2}{cmd:. matrix list e(pi)}{p_end}
+{phang2}{cmd:. nwsbm g, model(poisson) degreecorrected maxblocks(6) icl(exact) greedy}{p_end}
+{phang2}{cmd:. nwsbm g, model(gaussian) blockvar maxblocks(5) orderblocks}{p_end}
+{pstd}Covariates, here a made-up network {it:distance} and made-up variables:{p_end}
+{phang2}{cmd:. nwrandom 120, prob(0.3) name(distance) undirected}{p_end}
+{phang2}{cmd:. generate age = 20 + floor(40*runiform())}{p_end}
+{phang2}{cmd:. generate gender = runiform() < 0.5}{p_end}
+{phang2}{cmd:. nwsbm g, model(poisson) maxblocks(5) covariates(distance) absdiff(age) same(gender)}{p_end}
+{phang2}{cmd:. matrix list e(beta)}{p_end}
+{phang2}{cmd:. estat blocks}{p_end}
+{phang2}{cmd:. nwsbmplot, shade}{p_end}
+
+
+{title:Stored results}
 
 {pstd}
-A user manual (PDF in the {cmd:manual} folder of the package source) is archived at Zenodo, {browse "https://doi.org/10.5281/zenodo.24398296":doi:10.5281/zenodo.24398296}, all versions. Please cite it by that address and report the package version printed by {cmd:nwsbm version}.
-{p_end}
+Scalars: {cmd:e(N)} actors, {cmd:e(Q)} selected blocks (for a two-mode network {cmd:e(Q1)} and {cmd:e(Q2)}, {cmd:e(N1)} and {cmd:e(N2)} actors of the two modes; {cmd:e(Q)} equals {cmd:e(Q1)}), {cmd:e(ICL)}, {cmd:e(J)} (lower bound), {cmd:e(PL)}, {cmd:e(H)} (entropy of the memberships), {cmd:e(npar)}, {cmd:e(directed)}, {cmd:e(n_missing)} pairs with a missing tie, {cmd:e(sigma2)} (Gaussian), {cmd:e(ICLbm)} (with {cmd:icl(exact)}), {cmd:e(seed)}, {cmd:e(restarts)} (the number used), {cmd:e(ncov)} number of covariates.
+Macros: {cmd:e(cmd)}, {cmd:e(model)}, {cmd:e(network)}, {cmd:e(degreecorrected)}, {cmd:e(icltype)}, {cmd:e(covariates)} (names of the covariates), {cmd:e(blockvar)}, {cmd:e(greedy)}, {cmd:e(membership)} ({cmd:SBM} directed, {cmd:SBM_sym} undirected, {cmd:LBM} two-mode, the names used by {cmd:blockmodels}).
+Matrices: {cmd:e(pi)} (block connectivity from a row block to a column block: tie probability, expected tie value or mean; Q x Q, or Q1 x Q2 for a two-mode network; for the degree-corrected model the rate that multiplies the degree parameters), {cmd:e(alpha)} (block proportions; {cmd:e(alpha2)} for mode 2), {cmd:e(blocksize)} (actors by most probable block; {cmd:e(blocksize2)}), {cmd:e(ICLtable)} (one row per fitted Q or pair of block numbers), {cmd:e(beta)} (1 x p coefficients of the covariates; with the names {it:netname}, {cmd:abs_}{it:var}, {cmd:same_}{it:var}, {cmd:diff_}{it:var}), {cmd:e(se_beta)} and {cmd:e(V_beta)} (standard errors and variance matrix of the coefficients, conditional on the memberships), {cmd:e(sigma2_block)} (with {opt blockvar}: variance of every pair of blocks, laid out as {cmd:e(pi)}; {cmd:e(sigma2)} is then the pooled residual variance).
+
+{pstd}
+The membership probabilities are not stored in a Stata matrix (a matrix holds at most 800 rows in Stata BE); use {opt generate()}, also after a fit by typing {cmd:nwsbm, generate(}{it:stub}{cmd:)}. In a two-mode network the nwcommands convention puts the columns of the wide matrix into mode 1.
 
 
 {title:References}
@@ -148,10 +156,52 @@ Daudin, J.-J., F. Picard and S. Robin. 2008. A mixture model for random graphs. 
 {phang}
 Biernacki, C., G. Celeux and G. Govaert. 2000. Assessing a mixture model for clustering with the integrated completed likelihood. {it:IEEE Transactions on Pattern Analysis and Machine Intelligence} 22: 719-725.
 
+
+{marker plugin}{...}
+{title:Compiled plugin and Mata library}
+
+{pstd}
+{cmd:net install} installs the compiled plugins (macOS, Linux and Windows) and the compiled Mata library of {cmd:nwsbm}.
+
+{pstd}
+{bf:Plugin.} If the plugin of your platform is missing, older than the {cmd:.ado} files or does not work on your computer, compile it there with
+{cmd:nwinstall, buildplugin(nwsbm)}. It fetches the C source, compiles it with the C compiler of your computer (macOS, Linux and Windows) and installs the
+plugin. Restart Stata afterwards. {help nwinstall##buildplugin:nwinstall} says which compiler is needed. The C source also comes with
+{cmd:net get nwsbm, from(https://raw.githubusercontent.com/thomas-u-grund/nwsbm/main)}, which copies it into the current directory, and is in the folder
+{cmd:native/} of the repository at {browse "https://github.com/thomas-u-grund/nwsbm"}.
+
+{pstd}
+{bf:Mata library.} If the Mata library of {cmd:nwsbm} (lnwsbm.mlib) does not load in your Stata, for example with r(3499) because a newer Stata built it,
+build it with your own Stata: {cmd:nwinstall, buildmata(nwsbm)}. Restart Stata afterwards. The library is compiled against the core library, so if the core
+library does not load either, use {cmd:nwinstall, buildmata(all)}. The build clears the data and the Mata objects in memory. See {help nwinstall##buildmata:nwinstall}.
+
+
+{marker manual}{...}
+{title:Manual}
+
+{pstd}
+A user manual (PDF in the {cmd:manual} folder of the package source) is archived at Zenodo, {browse "https://doi.org/10.5281/zenodo.24398296":doi:10.5281/zenodo.24398296}, all versions. Please cite it by that address and report the package version printed by {cmd:nwsbm version}.
+{p_end}
+
+
+{marker version}{...}
+{marker provenance}{...}
+{title:Version}
+
+{p 8 17 2}
+{cmd:nwsbm version}
+{p_end}
+
+{pstd}
+{cmd:nwsbm version} displays the installed release of {cmd:nwsbm} and stores it in {cmd:r(version)} and {cmd:r(date)}. {cmd:nwversion} lists the core and all installed model packages.
+
+
 {title:Author}
 
 {pstd}
-Thomas U. Grund, RWTH Aachen University. nwsbm is part of the nwcommands family and requires the core package nwcommands.
+Thomas U. Grund, RWTH Aachen University{break}
+{browse "https://github.com/thomas-u-grund/nwsbm"}
+
 
 {title:Also see}
 
@@ -159,4 +209,4 @@ Thomas U. Grund, RWTH Aachen University. nwsbm is part of the nwcommands family 
 {help nwsbmplot}, {help nwset}, {help nwrandom}
 
 {hline}
-{pstd}{it:nwsbm version 1.1.1, 29 November 2026}{p_end}{* nwversion}
+{pstd}{it:nwsbm version 1.1.2, 1 December 2026}{p_end}{* nwversion}

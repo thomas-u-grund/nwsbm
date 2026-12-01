@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.1.2] - 2026-12-01
+
+Help files only. No command and no result changes.
+
+### Fixed
+
+- The examples in the help files run on their own: each help file's examples work from top to bottom in a new session,
+  loading or creating the data they use.
+- The help files end with the same sections in the same order: stored results, references, how to compile the plugin and
+  rebuild the Mata library, manual, version, author and see also. Shorter help files point to the main one.
+
 ## [1.1.1] - 2026-11-29
 
 ### Fixed
