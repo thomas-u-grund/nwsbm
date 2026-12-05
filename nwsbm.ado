@@ -66,8 +66,12 @@ program nwsbm, eclass
 		di as error "greedy and fast cannot be combined"
 		error 198
 	}
-	if `__exact' & ("`model'" == "gaussian" | ("`model'" == "poisson" & "`degreecorrected'" == "") ) {
-		di as error "{p 0 0 2}icl(exact) is available for model(bernoulli) (one-mode networks) and for model(poisson) with degreecorrected (the models of R greed).{p_end}"
+	if `__exact' & "`model'" == "gaussian" & ("`blockvar'" != "" | `sigma2' > 0) {
+		di as error "{p 0 0 2}icl(exact) with model(gaussian) is available for one common estimated variance (not with blockvar or sigma2()).{p_end}"
+		error 198
+	}
+	if "`greedy'" != "" & ("`model'" == "gaussian" | ("`model'" == "poisson" & "`degreecorrected'" == "")) {
+		di as error "{p 0 0 2}greedy is available for model(bernoulli) and for model(poisson) with degreecorrected.{p_end}"
 		error 198
 	}
 	if `__nb' >= 1 & `__nmx' >= 1 {

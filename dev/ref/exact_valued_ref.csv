@@ -1,0 +1,5 @@
+"name","model","directed","n","icl_exact"
+"ex_po_u","poisson",FALSE,16,-232.292051012315
+"ex_po_d","poisson",TRUE,16,-457.638686247991
+"ex_ga_u","gaussian",FALSE,16,-240.919424956375
+"ex_ga_d","gaussian",TRUE,16,-455.551117776985

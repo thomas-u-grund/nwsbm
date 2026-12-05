@@ -1228,11 +1228,74 @@ static double exact_icl_dclbm(const Net *g, const Fit *f) {
 	return s;
 }
 
+/* Exact ICL of the hard partition for the plain Poisson model (gamma prior with shape 1 and rate 1/p on every block-pair rate, p = mean tie value, as
+   the rate prior of the degree-corrected model above; no R package has this model, so the value is checked against a numerical integration) and the
+   Gaussian model with one common variance (normal-inverse-gamma prior: block means N(m0, s2/1), m0 = overall mean, variance s2 ~ inverse-gamma(2, v)
+   with v the sample variance of the ties). Dirichlet(1) on the proportions; no missing ties; the diagonal is not a tie (N_kl counts ordered or
+   unordered pairs of different nodes). All terms are included (nothing is left out as a constant). */
+static double exact_icl_valued(const Net *g, const Fit *f) {
+	int n = g->n, Q = f->Q, i, k, l, K = 0, *lab, *map;
+	long e;
+	double *X, *Y2, *cnt, s = 0, nl = 0, cden = 0, nobs, cells = 0;
+	lab = malloc(sizeof(int) * n); map = malloc(sizeof(int) * Q);
+	hard_labels(f->tau, n, Q, lab);
+	cnt = calloc(Q, sizeof(double));
+	for (i = 0; i < n; i++) cnt[lab[i]] += 1;
+	for (k = 0; k < Q; k++) map[k] = cnt[k] > 0 ? K++ : -1;
+	free(cnt);
+	X = calloc((size_t)K * K, sizeof(double)); Y2 = calloc((size_t)K * K, sizeof(double)); cnt = calloc(K, sizeof(double));
+	for (i = 0; i < n; i++) cnt[map[lab[i]]] += 1;
+	for (i = 0; i < n; i++) for (e = g->ao.p[i]; e < g->ao.p[i + 1]; e++) {
+		double v = g->ao.v[e]; int a = map[lab[i]], b = map[lab[g->ao.j[e]]];
+		X[(size_t)a * K + b] += v; Y2[(size_t)a * K + b] += v * v; nl += v; cden += lgamma(v + 1);
+	}
+	nobs = g->directed ? (double)n * (n - 1) : (double)n * (n - 1) / 2;
+	if (g->model == 1) {
+		double p = nl / ((double)n * (n - 1));
+		for (k = 0; k < K; k++) for (l = 0; l < K; l++) {
+			double x = X[(size_t)k * K + l], N;
+			if (g->directed) N = k == l ? cnt[k] * (cnt[k] - 1) : cnt[k] * cnt[l];
+			else if (k < l) N = cnt[k] * cnt[l];
+			else if (k == l) { N = cnt[k] * (cnt[k] - 1) / 2; x /= 2; }
+			else continue;
+			if (N <= 0) continue;
+			s += lgamma(x + 1) - (x + 1) * log(p * N + 1) + x * log(p);
+		}
+		s -= g->directed ? cden : cden / 2;
+	} else {
+		double m0 = g->ybar, k0 = 1.0, a0 = 2.0, v = g->sumy2 / g->nobs - g->ybar * g->ybar, b0, bn, sy2 = 0, term = 0;
+		if (!(v > 1e-12)) v = 1e-12;
+		b0 = v;
+		for (k = 0; k < K; k++) for (l = 0; l < K; l++) {
+			double x = X[(size_t)k * K + l], y2 = Y2[(size_t)k * K + l], N;
+			if (g->directed) N = k == l ? cnt[k] * (cnt[k] - 1) : cnt[k] * cnt[l];
+			else if (k < l) N = cnt[k] * cnt[l];
+			else if (k == l) { N = cnt[k] * (cnt[k] - 1) / 2; x /= 2; y2 /= 2; }
+			else continue;
+			if (N <= 0) continue;
+			cells += N; sy2 += y2;
+			s += 0.5 * log(k0 / (k0 + N));
+			term += k0 * m0 * m0 - (k0 * m0 + x) * (k0 * m0 + x) / (k0 + N);
+		}
+		bn = b0 + 0.5 * (sy2 + term);
+		s += -0.5 * cells * log(2 * M_PI) + a0 * log(b0) - lgamma(a0) + lgamma(a0 + 0.5 * cells) - (a0 + 0.5 * cells) * log(bn);
+	}
+	(void)nobs;
+	{
+		double icl = s + lgamma((double)K);
+		for (k = 0; k < K; k++) icl += lgamma(cnt[k] + 1);
+		icl -= lgamma((double)n + K);
+		free(lab); free(map); free(X); free(Y2); free(cnt);
+		return icl;
+	}
+}
+
 static double exact_icl(const Net *g, const Fit *f) {
 	int n = g->n, Q = f->Q, i, k, l, K = 0, *lab, *map;
 	long e;
 	double *X, *cnt, *din, *dout, s = 0, icl = 0;
 	if (g->kind) return (g->dc && g->model == 1 && !g->nmiss && !g->p) ? exact_icl_dclbm(g, f) : NAN;
+	if (!g->nmiss && !g->p && !g->dc && ((g->model == 1) || (g->model == 2 && !g->bvar && g->sigma2fix <= 0))) return exact_icl_valued(g, f);
 	if (g->nmiss || g->p || !((g->model == 0 && !g->dc) || (g->model == 1 && g->dc))) return NAN;
 	lab = malloc(sizeof(int) * n); map = malloc(sizeof(int) * Q);
 	hard_labels(f->tau, n, Q, lab);
