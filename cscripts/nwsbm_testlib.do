@@ -341,3 +341,32 @@ real scalar sbmt_certcheck()
 	return(bad > 0)
 }
 end
+
+mata:
+mata set matastrict off
+// smallest maximal deviation between the fitted 2 x 2 block matrices (rates R, zero probabilities Z) and the planted-partition ML (PM rows (1,1), (1,2), (2,1), (2,2): z0, lam)
+// over the row/column block orders and a transposition
+real scalar sbmt_zi2dev(real matrix R, real matrix Z, real matrix PM)
+{
+	real matrix Rt, Zt, P, PZ, Rp, Zp
+	real scalar best, d, t, a, b
+	real colvector pa, pb
+
+	best = 1e9
+	P = (PM[1, 2], PM[2, 2] \ PM[3, 2], PM[4, 2])
+	PZ = (PM[1, 1], PM[2, 1] \ PM[3, 1], PM[4, 1])
+	for (t = 0; t <= 1; t++) {
+		Rt = t ? R' : R
+		Zt = t ? Z' : Z
+		for (a = 0; a <= 1; a++) {
+			for (b = 0; b <= 1; b++) {
+				pa = a ? (2 \ 1) : (1 \ 2)
+				pb = b ? (2 \ 1) : (1 \ 2)
+				d = max((max(abs(Rt[pa, pb] - P) :/ P), max(abs(Zt[pa, pb] - PZ))))
+				if (d < best) best = d
+			}
+		}
+	}
+	return(best)
+}
+end

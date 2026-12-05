@@ -57,14 +57,14 @@ program nwsbm, eclass
 	local __nmx : word count `maxblocks'
 	local __nmn : word count `minblocks'
 	if "`model'" == "" local model "bernoulli"
-	if !inlist("`model'", "bernoulli", "poisson", "gaussian", "zipoisson") {
-		di as error "model() must be bernoulli, poisson, gaussian or zipoisson"
+	if !inlist("`model'", "bernoulli", "poisson", "gaussian", "zipoisson", "zigaussian") {
+		di as error "model() must be bernoulli, poisson, gaussian, zipoisson or zigaussian"
 		error 198
 	}
-	local __model = cond("`model'" == "bernoulli", 0, cond("`model'" == "poisson", 1, cond("`model'" == "gaussian", 2, 3)))
-	local __zip = ("`model'" == "zipoisson")
+	local __model = cond("`model'" == "bernoulli", 0, cond("`model'" == "poisson", 1, cond("`model'" == "gaussian", 2, cond("`model'" == "zipoisson", 3, 4))))
+	local __zip = inlist("`model'", "zipoisson", "zigaussian")
 	if `__zip' & ("`degreecorrected'`blockvar'`covariates'`absdiff'`same'`signeddiff'`greedy'" != "" | "`icl'" == "exact" | `sigma2' != -1) {
-		di as error "{p 0 0 2}model(zipoisson) does not take degreecorrected, blockvar, covariates(), absdiff(), same(), signeddiff(), greedy, icl(exact) or sigma2().{p_end}"
+		di as error "{p 0 0 2}model(zipoisson) and model(zigaussian) do not take degreecorrected, blockvar, covariates(), absdiff(), same(), signeddiff(), greedy, icl(exact) or sigma2().{p_end}"
 		error 198
 	}
 	if "`degreecorrected'" != "" & "`model'" != "poisson" {
@@ -309,7 +309,7 @@ program nwsbm, eclass
 	ereturn scalar n_missing = `__nmiss'
 	ereturn scalar seed = `__seed'
 	ereturn scalar restarts = `restarts'
-	if "`model'" == "gaussian" ereturn scalar sigma2 = `__sig'
+	if inlist("`model'", "gaussian", "zigaussian") ereturn scalar sigma2 = `__sig'
 	ereturn local cmd "nwsbm"
 	ereturn local estat_cmd "nwsbm_estat"
 	ereturn local model "`model'"
@@ -470,13 +470,14 @@ program _nwsbm_display
 		matrix list e(alpha2), noheader format(%9.4f)
 	}
 	if "`e(model)'" == "bernoulli" local what "Block connectivity, tie probability"
+	else if "`e(model)'" == "zigaussian" local what "Block connectivity, mean of the Gaussian part (the structural-zero probabilities are in e(zeroprob))"
 	else if "`e(model)'" == "zipoisson" local what "Block connectivity, rate of the Poisson part (the structural-zero probabilities are in e(zeroprob))"
 	else if "`e(model)'" == "poisson" local what "Block connectivity, expected tie value"
 	else local what "Block means, expected tie value"
 	if e(ncov) > 0 local what "`what' (all covariates 0)"
 	di as text "`what', from the row block to the column block:"
 	matrix list e(pi), noheader format(%9.4f)
-	if "`e(model)'" == "zipoisson" {
+	if inlist("`e(model)'", "zipoisson", "zigaussian") {
 		di as text "Probability of a structural zero, from the row block to the column block:"
 		matrix list e(zeroprob), noheader format(%9.4f)
 	}

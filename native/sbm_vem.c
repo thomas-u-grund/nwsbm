@@ -172,12 +172,14 @@ static void fit_alloc(Fit *f, const Net *g, int Q, int Q2) {
 	f->s2m = g->bvar ? calloc((size_t)Q * c2, sizeof(double)) : NULL;
 	f->sigma2 = 0; f->warm = 0; f->nnewton = 40;
 	f->th_o = f->th_i = NULL;
-	if (g->dc && g->p && !g->kind) {
-		int i; double mo = 0, mi = 0;
-		f->th_o = malloc(sizeof(double) * g->n); f->th_i = malloc(sizeof(double) * g->n);
-		for (i = 0; i < g->n; i++) { mo += g->wo[i]; mi += g->wi[i]; }
-		mo /= g->n; mi /= g->n;
-		for (i = 0; i < g->n; i++) { f->th_o[i] = mo > 0 ? g->wo[i] / mo : 1.0; f->th_i[i] = mi > 0 ? g->wi[i] / mi : 1.0; if (f->th_o[i] < 1e-6) f->th_o[i] = 1e-6; if (f->th_i[i] < 1e-6) f->th_i[i] = 1e-6; }
+	if (g->dc && g->p) {
+		int i, m2 = g->kind ? g->n2 : g->n; double mo = 0, mi = 0;
+		f->th_o = malloc(sizeof(double) * g->n); f->th_i = malloc(sizeof(double) * m2);
+		for (i = 0; i < g->n; i++) mo += g->wo[i];
+		for (i = 0; i < m2; i++) mi += g->wi[i];
+		mo /= g->n; mi /= m2;
+		for (i = 0; i < g->n; i++) { f->th_o[i] = mo > 0 ? g->wo[i] / mo : 1.0; if (f->th_o[i] < 1e-6) f->th_o[i] = 1e-6; }
+		for (i = 0; i < m2; i++) { f->th_i[i] = mi > 0 ? g->wi[i] / mi : 1.0; if (f->th_i[i] < 1e-6) f->th_i[i] = 1e-6; }
 	}
 	f->mq = g->p ? calloc((size_t)Q * c2, sizeof(double)) : NULL;
 	f->beta = g->p ? calloc(g->p, sizeof(double)) : NULL;
@@ -250,6 +252,24 @@ static double mpart(const Net *g, int cells, const double *ZA, const double *ZO,
 			ll = (Z0 > 0 ? Z0 * log(a) : 0.0) + (ZA[k] > 0 ? ZA[k] * log(lam) : 0.0) + (ZY[k] > 1e-12 ? ZY[k] * (log(1 - z0) - lam) : 0.0);
 			pl += ll;
 		}
+	} else if (g->model == 4) {
+		/* zero-inflated Gaussian: y = 0 with probability z0 (exact zeros), otherwise N(mu, s2) with one common variance; ZA = sum y, ZO = cells, ZY = non-zero cells */
+		double nzt = 0, sa = 0;
+		for (k = 0; k < cells; k++) {
+			double z0 = ZO[k] > 0 ? (ZO[k] - ZY[k]) / ZO[k] : 0.0, mu = ZY[k] > 1e-12 ? ZA[k] / ZY[k] : 0.0;
+			if (z0 < 0) z0 = 0;
+			pi[k] = mu; s2m[k] = z0; nzt += ZY[k]; sa += mu * ZA[k];
+			if (ZO[k] - ZY[k] > 1e-12) pl += (ZO[k] - ZY[k]) * log(z0);
+			if (ZY[k] > 1e-12) pl += ZY[k] * log(1 - z0);
+		}
+		{
+			double resid = g->sumy2 - sa, s2;
+			if (resid < 0) resid = 0;
+			s2 = nzt > 0 ? resid / nzt : 1.0;
+			if (s2 < 1e-12) s2 = 1e-12;
+			*sigma2 = s2;
+			pl += -0.5 * nzt * log(2 * M_PI * s2) - resid / (2 * s2);
+		}
 	} else if (g->bvar) {
 		double rtot = 0;
 		for (k = 0; k < cells; k++) {
@@ -294,6 +314,11 @@ static void uv_fill(const Net *g, const Fit *f, int cells, double *U, double *V,
 			if (z0 > 1 - 1e-8) z0 = 1 - 1e-8;
 			a = log(z0 + (1 - z0) * exp(-lam));
 			U[k] = log(lam); V[k] = a; W[k] = log(1 - z0) - lam - a;
+		} else if (g->model == 4) {
+			double z0 = f->s2m[k], s2 = f->sigma2 > 1e-12 ? f->sigma2 : 1e-12;
+			if (z0 < 1e-12) z0 = 1e-12;
+			if (z0 > 1 - 1e-12) z0 = 1 - 1e-12;
+			U[k] = p / s2; V[k] = log(z0); W[k] = log(1 - z0) - log(z0) - 0.5 * log(2 * M_PI * s2) - p * p / (2 * s2);
 		} else if (g->bvar) {
 			double s2 = f->s2m[k];
 			U[k] = p / s2; V[k] = -p * p / (2 * s2) - 0.5 * log(2 * M_PI * s2); W[k] = -1 / (2 * s2);
@@ -492,33 +517,36 @@ static void cov_refresh(const Net *g, const double *beta, Work *w) {
 /* degree-corrected Poisson covariate model, mean_ij = th_o_i th_i_j pi_ql exp(x_ij' beta): one update of the actor weights given the memberships, block rates and coefficients,
    th_o_i = out-degree_i / sum_j mean_ij / th_o_i (and the in-weights alike), then rescaled to mean 1. */
 static void dc_theta_update(const Net *g, Fit *f, Work *w) {
-	int n = g->n, Q = f->Q, i, j, q, l, sweep; long t, N = (long)n * n;
-	double *tw = malloc(sizeof(double) * (long)n * Q), *E0 = malloc(sizeof(double) * N), mo = 0, mi = 0;
+	int n1 = g->n, n2 = g->n2, Q1 = f->Q, Q2 = g->kind ? f->Q2 : f->Q, i, j, q, l, sweep; long t, N = (long)n1 * n2;
+	const double *tauc = g->kind ? f->tau2 : f->tau;
+	double *tw = malloc(sizeof(double) * (long)(n1 > n2 ? n1 : n2) * (Q1 > Q2 ? Q1 : Q2)), *E0 = malloc(sizeof(double) * N), mo = 0, mi = 0;
 	for (t = 0; t < N; t++) E0[t] = g->Mf[t] != 0 ? exp(w->Cc[t]) : 0;
 	for (sweep = 0; sweep < 2; sweep++) {
-		for (j = 0; j < n; j++) for (l = 0; l < Q; l++) tw[(long)j * Q + l] = f->th_i[j] * f->tau[(long)j * Q + l];
-		dmm(E0, n, n, tw, Q, w->n1);                                   /* n1[i, l] = sum_j E0_ij th_i_j tau_jl */
-		for (i = 0; i < n; i++) {
+		for (j = 0; j < n2; j++) for (l = 0; l < Q2; l++) tw[(long)j * Q2 + l] = f->th_i[j] * tauc[(long)j * Q2 + l];
+		dmm(E0, n1, n2, tw, Q2, w->n1);                                /* n1[i, l] = sum_j E0_ij th_i_j tau_jl */
+		for (i = 0; i < n1; i++) {
 			double den = 0;
-			for (q = 0; q < Q; q++) for (l = 0; l < Q; l++) den += f->tau[(long)i * Q + q] * f->pi[q * Q + l] * w->n1[(long)i * Q + l];
+			for (q = 0; q < Q1; q++) for (l = 0; l < Q2; l++) den += f->tau[(long)i * Q1 + q] * f->pi[q * Q2 + l] * w->n1[(long)i * Q2 + l];
 			f->th_o[i] = den > 0 && g->wo[i] > 0 ? g->wo[i] / den : 1e-6;
 			if (f->th_o[i] < 1e-6) f->th_o[i] = 1e-6;
 		}
-		if (g->directed) {
-			for (i = 0; i < n; i++) for (q = 0; q < Q; q++) tw[(long)i * Q + q] = f->th_o[i] * f->tau[(long)i * Q + q];
-			dmmt(E0, n, n, tw, Q, w->n1);                              /* n1[j, q] = sum_i E0_ij th_o_i tau_iq */
-			for (j = 0; j < n; j++) {
+		if (g->directed || g->kind) {
+			for (i = 0; i < n1; i++) for (q = 0; q < Q1; q++) tw[(long)i * Q1 + q] = f->th_o[i] * f->tau[(long)i * Q1 + q];
+			dmmt(E0, n1, n2, tw, Q1, w->n1);                           /* n1[j, q] = sum_i E0_ij th_o_i tau_iq */
+			for (j = 0; j < n2; j++) {
 				double den = 0;
-				for (l = 0; l < Q; l++) for (q = 0; q < Q; q++) den += f->tau[(long)j * Q + l] * f->pi[q * Q + l] * w->n1[(long)j * Q + q];
+				for (l = 0; l < Q2; l++) for (q = 0; q < Q1; q++) den += tauc[(long)j * Q2 + l] * f->pi[q * Q2 + l] * w->n1[(long)j * Q1 + q];
 				f->th_i[j] = den > 0 && g->wi[j] > 0 ? g->wi[j] / den : 1e-6;
 				if (f->th_i[j] < 1e-6) f->th_i[j] = 1e-6;
 			}
 		}
-		else for (i = 0; i < n; i++) f->th_i[i] = f->th_o[i];
-		for (i = 0; i < n; i++) { mo += f->th_o[i]; mi += f->th_i[i]; }
-		mo /= n; mi /= n;
-		if (!g->directed) mi = mo;
-		for (i = 0; i < n; i++) { f->th_o[i] /= mo; f->th_i[i] /= mi; }
+		else for (i = 0; i < n1; i++) f->th_i[i] = f->th_o[i];
+		for (i = 0; i < n1; i++) mo += f->th_o[i];
+		for (j = 0; j < n2; j++) mi += f->th_i[j];
+		mo /= n1; mi /= n2;
+		if (!g->directed && !g->kind) mi = mo;
+		for (i = 0; i < n1; i++) f->th_o[i] /= mo;
+		for (j = 0; j < n2; j++) f->th_i[j] /= mi;
 		mo = mi = 0;
 	}
 	free(tw); free(E0);
@@ -804,7 +832,7 @@ static double m_step_cov(const Net *g, Fit *f, Work *w) {
 			pl -= f->pi[c] * ZE[c];
 		}
 		for (k = 0; k < p; k++) pl += f->beta[k] * g->sxy[k];
-		if (g->dc) { for (i = 0; i < n1; i++) { pl += g->wo[i] * log(f->th_o[i]) + g->wi[i] * log(f->th_i[i]); } }
+		if (g->dc) { for (i = 0; i < n1; i++) pl += g->wo[i] * log(f->th_o[i]); for (i = 0; i < n2; i++) pl += g->wi[i] * log(f->th_i[i]); }
 		free(ZE); free(ZEX); free(ZEXX); free(gb); free(H); free(dl); free(bt); free(Ht);
 	} else {
 		double *gm = malloc(sizeof(double) * cells), *hm = malloc(sizeof(double) * cells), *gb = malloc(sizeof(double) * p), *hbm = malloc(sizeof(double) * cells * p), *hbb = malloc(sizeof(double) * p * p);
@@ -874,8 +902,9 @@ static double m_step_cov(const Net *g, Fit *f, Work *w) {
 
 static double npar_of(const Net *g, int Q, int Q2) {
 	double np = g->kind ? (double)Q * Q2 : (g->directed ? (double)Q * Q : (double)Q * (Q + 1) / 2);
-	if ((g->model == 2 && g->bvar) || g->model == 3) np *= 2;
-	else if (g->model == 2 && g->sigma2fix <= 0) np += 1;
+	if ((g->model == 2 && g->bvar) || g->model == 3 || g->model == 4) np *= 2;
+	if (g->model == 4) np += 1;
+	else if (g->model == 2 && !g->bvar && g->sigma2fix <= 0) np += 1;
 	return np + g->p;
 }
 static double icl_of(const Net *g, const Fit *f) {
@@ -1980,12 +2009,12 @@ STDLL stata_call(int argc, char *argv[]) {
 		SF_vdata(1, 16, &v); fast = (int)v;
 		SF_vdata(1, 17, &v); ncov = (int)v;
 		if (!kind) { n2 = n; Q2min = Q2max = 0; }
-		if (model < 0 || model > 3 || n < 2 || Qmin < 1 || Qmax < Qmin || Qmax > n || ncov < 0 || ncov > MAXCOV || L != HDR + (long)(1 + ncov) * n * n2) { SF_error("sbm_vem: the model block is invalid\n"); return 198; }
+		if (model < 0 || model > 4 || n < 2 || Qmin < 1 || Qmax < Qmin || Qmax > n || ncov < 0 || ncov > MAXCOV || L != HDR + (long)(1 + ncov) * n * n2) { SF_error("sbm_vem: the model block is invalid\n"); return 198; }
 		if (kind && (n2 < 2 || Q2min < 1 || Q2max < Q2min || Q2max > n2)) { SF_error("sbm_vem: the model block is invalid\n"); return 198; }
-		if (dc && ncov > 0 && (model != 1 || kind)) { SF_error("sbm_vem: degree correction with covariates is available for the Poisson model of one-mode networks\n"); return 198; }
-		if (bvar && model != 3 && (model != 2 || dc || ncov > 0 || s2fix > 0)) { SF_error("sbm_vem: block-specific variances need the Gaussian model without covariates and without a fixed variance\n"); return 198; }
-		if (model == 3) {
-			if (kind || dc || ncov > 0 || s2fix > 0) { SF_error("sbm_vem: the zero-inflated Poisson model is available for one-mode networks without covariates, degree correction and fixed variance\n"); return 198; }
+		if (dc && ncov > 0 && model != 1) { SF_error("sbm_vem: degree correction with covariates is available for the Poisson model of one-mode networks\n"); return 198; }
+		if (bvar && model < 3 && (model != 2 || dc || ncov > 0 || s2fix > 0)) { SF_error("sbm_vem: block-specific variances need the Gaussian model without covariates and without a fixed variance\n"); return 198; }
+		if (model >= 3) {
+			if (dc || ncov > 0 || s2fix > 0) { SF_error("sbm_vem: the zero-inflated models are available without covariates, degree correction and fixed variance\n"); return 198; }
 			bvar = 1;
 		}
 		if (dc && model != 1) { SF_error("sbm_vem: degree correction needs the Poisson model\n"); return 198; }
@@ -2053,7 +2082,7 @@ STDLL stata_call(int argc, char *argv[]) {
 		else { g.ai = g.ao; g.mi = g.mo; }
 		if (bvar) {
 			double *av2 = malloc(sizeof(double) * (ma > 0 ? ma : 1)); long q2; double va;
-			for (q2 = 0; q2 < ma; q2++) av2[q2] = model == 3 ? (av[q2] > 0 ? 1.0 : 0.0) : av[q2] * av[q2];
+			for (q2 = 0; q2 < ma; q2++) av2[q2] = model >= 3 ? (av[q2] != 0 ? 1.0 : 0.0) : av[q2] * av[q2];
 			csr_build(&g.ao2, n, ar, ac, av2, ma);
 			if (kind) csr_build(&g.ai2, n2, ac, ar, av2, ma); else if (directed) csr_build(&g.ai2, n, ac, ar, av2, ma); else g.ai2 = g.ao2;
 			free(av2);

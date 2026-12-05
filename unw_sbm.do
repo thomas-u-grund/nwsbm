@@ -310,7 +310,7 @@ real scalar SbmFit(real matrix y, real scalar directed, real scalar model, real 
 	n1 = rows(y)
 	n2 = cols(y)
 	np = cols(X)
-	if (model == 3) bvar = 1
+	if (model >= 3) bvar = 1
 	if (!kind) {
 		q2min = 0
 		q2max = 0
