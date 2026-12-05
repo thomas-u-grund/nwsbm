@@ -107,8 +107,8 @@ program nwsbm, eclass
 		error 198
 	}
 	local __anycov = ("`covariates'`absdiff'`same'`signeddiff'" != "")
-	if `__anycov' & "`degreecorrected'" != "" {
-		di as error "degreecorrected cannot be combined with covariates"
+	if `__anycov' & "`degreecorrected'" != "" & "`model'" != "poisson" {
+		di as error "degreecorrected with covariates is available for model(poisson)"
 		error 198
 	}
 	if `__anycov' & "`blockvar'" != "" {

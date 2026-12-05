@@ -101,6 +101,12 @@ Several one-mode networks on the same actors (all directed or all undirected) ar
 The layers share the blocks of the actors and are independent given the blocks; every layer has its own block parameter matrix (and, for the Gaussian family, its own variance). {opt model()} gives one family for all layers or one family per layer (for example {cmd:model(bernoulli poisson)}). The fit follows R {cmd:sbm} ({cmd:estimateMultiplexSBM} with independent layers): variational EM, ICL = PL - 1/2 [sum over layers of (parameters x log of the number of observed pairs) + (Q - 1) log n], Q chosen by the largest ICL. {cmd:e(pi1)}, {cmd:e(pi2)}, ... are the block parameters of the layers, {cmd:e(sigma2)} the variances (0 for other families), {cmd:e(layers)} the number of layers; {cmd:estat icl} and {opt generate()} work, the other {cmd:estat} commands and {cmd:nwsbmplot} do not. As in {cmd:sbm}, the Poisson constant (sum of log y!) is not part of the multiplex log likelihood. Self-loops are ignored as in the one-layer fit; {opt selfloops} counts the diagonal as observed zeros, as {cmd:sbm} does, which makes the ICL equal to the one of {cmd:sbm}. Not available: {opt degreecorrected}, {opt greedy}, {opt blockvar}, covariates, {opt sigma2()}, {cmd:icl(exact)}, missing ties in a layer are treated as no tie in the starts but are skipped in the likelihood.
 
 
+{title:Covariates with degree correction}
+
+{pstd}
+{cmd:degreecorrected} can be combined with {opt covariates()}, {opt absdiff()}, {opt same()} and {opt signeddiff()} for {cmd:model(poisson)} on one-mode networks: the expected tie is {it:theta_i theta_j pi_ql exp(x_ij'beta)}, with actor weights {it:theta} (out- and in-weights for directed networks, mean 1) estimated together with the block rates and the coefficients. There is no counterpart in R; the one-block model is the Poisson regression with sender and receiver effects and equals {cmd:glm} to 1e-7 (coefficient and log likelihood), and planted blocks and coefficients are recovered. The standard errors of the coefficients are conditional on the memberships and the actor weights.
+
+
 {title:Zero-inflated counts}
 
 {pstd}
@@ -138,7 +144,7 @@ After a fit with covariates {cmd:estat bootstrap} simulates from the covariate m
 {title:Not in this version}
 
 {pstd}
-Dynamic networks, zero-inflated models and covariates with the degree-corrected model or with {opt blockvar} are not available.
+Covariates with {opt blockvar}, covariates with the degree-corrected model of a two-mode network or of a non-Poisson family, and the zero-inflated Gaussian model are not available.
 
 
 {title:Examples}

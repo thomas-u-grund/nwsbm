@@ -157,6 +157,7 @@ typedef struct {
 	double *tau, *tau2, *pi, *alpha, *alpha2;
 	double *s2m;                   /* block variances (Gaussian model with block-specific variances) */
 	double *mq, *beta, *info;      /* covariate models: info = information matrix of beta (p x p, block parameters profiled out, conditional on the memberships); : block parameters on the link scale, regression coefficients */
+	double *th_o, *th_i;           /* degree-corrected covariate model: out- and in-weights of the actors (mean 1) */
 	int warm, nnewton;             /* nnewton: Newton steps per M step once warm (covariate Bernoulli model) */
 	double sigma2, PL, H, J, icl, npar;
 } Fit;
@@ -170,11 +171,19 @@ static void fit_alloc(Fit *f, const Net *g, int Q, int Q2) {
 	f->alpha2 = Q2 ? malloc(sizeof(double) * Q2) : NULL;
 	f->s2m = g->bvar ? calloc((size_t)Q * c2, sizeof(double)) : NULL;
 	f->sigma2 = 0; f->warm = 0; f->nnewton = 40;
+	f->th_o = f->th_i = NULL;
+	if (g->dc && g->p && !g->kind) {
+		int i; double mo = 0, mi = 0;
+		f->th_o = malloc(sizeof(double) * g->n); f->th_i = malloc(sizeof(double) * g->n);
+		for (i = 0; i < g->n; i++) { mo += g->wo[i]; mi += g->wi[i]; }
+		mo /= g->n; mi /= g->n;
+		for (i = 0; i < g->n; i++) { f->th_o[i] = mo > 0 ? g->wo[i] / mo : 1.0; f->th_i[i] = mi > 0 ? g->wi[i] / mi : 1.0; if (f->th_o[i] < 1e-6) f->th_o[i] = 1e-6; if (f->th_i[i] < 1e-6) f->th_i[i] = 1e-6; }
+	}
 	f->mq = g->p ? calloc((size_t)Q * c2, sizeof(double)) : NULL;
 	f->beta = g->p ? calloc(g->p, sizeof(double)) : NULL;
 	f->info = g->p ? calloc((size_t)g->p * g->p, sizeof(double)) : NULL;
 }
-static void fit_free(Fit *f) { free(f->tau); free(f->tau2); free(f->pi); free(f->alpha); free(f->alpha2); free(f->mq); free(f->beta); free(f->info); free(f->s2m); f->tau = f->tau2 = f->pi = f->alpha = f->alpha2 = f->mq = f->beta = f->info = f->s2m = NULL; }
+static void fit_free(Fit *f) { free(f->tau); free(f->tau2); free(f->pi); free(f->alpha); free(f->alpha2); free(f->mq); free(f->beta); free(f->info); free(f->s2m); free(f->th_o); free(f->th_i); f->th_o = f->th_i = NULL; f->tau = f->tau2 = f->pi = f->alpha = f->alpha2 = f->mq = f->beta = f->info = f->s2m = NULL; }
 
 static void clamp_tau(double *tau, int n, int Q) {
 	double tol = TOL_P / n; int i, q;
@@ -186,14 +195,14 @@ static void clamp_tau(double *tau, int n, int Q) {
 	}
 }
 
-typedef struct { double *a1, *n1, *a2, *n2, *l1, *l2, *b1, *b2; double *Cc, *Ec, *Rm, *tmp; } Work;
+typedef struct { double *a1, *n1, *a2, *n2, *l1, *l2, *b1, *b2; double *Cc, *Ec, *Rm, *tmp; const double *tho, *thi; } Work;
 static int work_alloc(Work *w, long cap, const Net *g) {
 	long N = (long)g->n * g->n2;
 	w->a1 = malloc(sizeof(double) * cap); w->n1 = malloc(sizeof(double) * cap); w->a2 = malloc(sizeof(double) * cap);
 	w->n2 = malloc(sizeof(double) * cap); w->l1 = malloc(sizeof(double) * cap); w->l2 = malloc(sizeof(double) * cap);
 	w->tmp = malloc(sizeof(double) * cap);
 	w->b1 = g->bvar ? malloc(sizeof(double) * cap) : NULL; w->b2 = g->bvar ? malloc(sizeof(double) * cap) : NULL;
-	w->Cc = w->Ec = w->Rm = NULL;
+	w->Cc = w->Ec = w->Rm = NULL; w->tho = w->thi = NULL;
 	if (g->p) { w->Cc = malloc(sizeof(double) * N); w->Ec = malloc(sizeof(double) * N); w->Rm = malloc(sizeof(double) * N); }
 	return w->a1 && w->n1 && w->a2 && w->n2 && w->l1 && w->l2 && w->tmp && (!g->bvar || (w->b1 && w->b2)) && (!g->p || (w->Cc && w->Ec && w->Rm));
 }
@@ -468,14 +477,51 @@ static int solve_lin(int p, double *a, double *b, double *x) {   /* a (p x p, de
 }
 /* linear predictor part c_ij = sum_k beta_k x_ijk and the model's working matrices (Bernoulli, Poisson: exp(c) on observed cells; Gaussian: y - c) */
 static void cov_refresh(const Net *g, const double *beta, Work *w) {
-	long N = (long)g->n * g->n2, t; int k, p = g->p;
+	long N = (long)g->n * g->n2, t; int k, p = g->p, dcw = (g->dc && g->model == 1 && w->tho && w->thi);
 	for (t = 0; t < N; t++) {
 		double c = 0;
 		for (k = 0; k < p; k++) c += beta[k] * g->X[k][t];
 		w->Cc[t] = c;
 		if (g->model == 2) w->Rm[t] = g->Mf[t] != 0 ? g->Y[t] - c : 0;
-		else w->Ec[t] = (g->model == 1 && g->Mf[t] == 0) ? 0 : exp(c);
+		else {
+			w->Ec[t] = (g->model == 1 && g->Mf[t] == 0) ? 0 : exp(c);
+			if (dcw) w->Ec[t] *= w->tho[t / g->n2] * w->thi[t % g->n2];
+		}
 	}
+}
+/* degree-corrected Poisson covariate model, mean_ij = th_o_i th_i_j pi_ql exp(x_ij' beta): one update of the actor weights given the memberships, block rates and coefficients,
+   th_o_i = out-degree_i / sum_j mean_ij / th_o_i (and the in-weights alike), then rescaled to mean 1. */
+static void dc_theta_update(const Net *g, Fit *f, Work *w) {
+	int n = g->n, Q = f->Q, i, j, q, l, sweep; long t, N = (long)n * n;
+	double *tw = malloc(sizeof(double) * (long)n * Q), *E0 = malloc(sizeof(double) * N), mo = 0, mi = 0;
+	for (t = 0; t < N; t++) E0[t] = g->Mf[t] != 0 ? exp(w->Cc[t]) : 0;
+	for (sweep = 0; sweep < 2; sweep++) {
+		for (j = 0; j < n; j++) for (l = 0; l < Q; l++) tw[(long)j * Q + l] = f->th_i[j] * f->tau[(long)j * Q + l];
+		dmm(E0, n, n, tw, Q, w->n1);                                   /* n1[i, l] = sum_j E0_ij th_i_j tau_jl */
+		for (i = 0; i < n; i++) {
+			double den = 0;
+			for (q = 0; q < Q; q++) for (l = 0; l < Q; l++) den += f->tau[(long)i * Q + q] * f->pi[q * Q + l] * w->n1[(long)i * Q + l];
+			f->th_o[i] = den > 0 && g->wo[i] > 0 ? g->wo[i] / den : 1e-6;
+			if (f->th_o[i] < 1e-6) f->th_o[i] = 1e-6;
+		}
+		if (g->directed) {
+			for (i = 0; i < n; i++) for (q = 0; q < Q; q++) tw[(long)i * Q + q] = f->th_o[i] * f->tau[(long)i * Q + q];
+			dmmt(E0, n, n, tw, Q, w->n1);                              /* n1[j, q] = sum_i E0_ij th_o_i tau_iq */
+			for (j = 0; j < n; j++) {
+				double den = 0;
+				for (l = 0; l < Q; l++) for (q = 0; q < Q; q++) den += f->tau[(long)j * Q + l] * f->pi[q * Q + l] * w->n1[(long)j * Q + q];
+				f->th_i[j] = den > 0 && g->wi[j] > 0 ? g->wi[j] / den : 1e-6;
+				if (f->th_i[j] < 1e-6) f->th_i[j] = 1e-6;
+			}
+		}
+		else for (i = 0; i < n; i++) f->th_i[i] = f->th_o[i];
+		for (i = 0; i < n; i++) { mo += f->th_o[i]; mi += f->th_i[i]; }
+		mo /= n; mi /= n;
+		if (!g->directed) mi = mo;
+		for (i = 0; i < n; i++) { f->th_o[i] /= mo; f->th_i[i] /= mi; }
+		mo = mi = 0;
+	}
+	free(tw); free(E0);
 }
 /* Tabulated softplus f(x) = log(1 + e^x) and logistic s(x) = f'(x) on a grid of 1/64 with cubic Hermite interpolation (f from f and f', s from f' and
    f'' = s (1 - s)); the interpolation error is below 1e-10. Outside [-36, 36]: f = x, s = 1, respectively f = s = e^x. Built once before any thread starts. */
@@ -584,6 +630,7 @@ static void softmax_rows(double *z, int n, int Q, const double *alpha) {
 
 static void e_step_cov(const Net *g, Fit *f, Work *w) {
 	int n1 = g->n, n2 = g->n2, Q1 = f->Q, Q2 = g->kind ? f->Q2 : f->Q, it, i;
+	w->tho = f->th_o; w->thi = f->th_i;
 	for (it = 0; it < 10; it++) {
 		double step = 0;
 		if (g->model == 0) {
@@ -650,6 +697,7 @@ static double m_step_cov(const Net *g, Fit *f, Work *w) {
 	int n1 = g->n, n2 = g->n2, Q1 = f->Q, kind = g->kind, Q2 = kind ? f->Q2 : f->Q, p = g->p, cells = Q1 * Q2, i, q, l, k, kk, c, it;
 	const double *t1 = f->tau, *t2 = kind ? f->tau2 : f->tau;
 	double *ZA = calloc(cells, sizeof(double)), *ZO = calloc(cells, sizeof(double)), pl = 0, half = (!kind && !g->directed) ? 0.5 : 1.0;
+	w->tho = f->th_o; w->thi = f->th_i;
 	blockstat(g->Y, n1, n2, t1, Q1, t2, Q2, w->tmp, ZA);
 	blockstat(g->Mf, n1, n2, t1, Q1, t2, Q2, w->tmp, ZO);
 	if (g->model == 2) {
@@ -692,6 +740,7 @@ static double m_step_cov(const Net *g, Fit *f, Work *w) {
 		double *gb = malloc(sizeof(double) * p), *H = malloc(sizeof(double) * p * p), *dl = malloc(sizeof(double) * p), *bt = malloc(sizeof(double) * p), *Ht = malloc(sizeof(double) * p * p);
 		double obj = 0, objt;
 		long N = (long)n1 * n2, t;
+		if (g->dc && f->warm) { cov_refresh(g, f->beta, w); dc_theta_update(g, f, w); }
 		for (it = 0; it < 40; it++) {
 			double mxs = 0, tt = 1; int ok = 0, ls;
 			cov_refresh(g, f->beta, w);
@@ -755,6 +804,7 @@ static double m_step_cov(const Net *g, Fit *f, Work *w) {
 			pl -= f->pi[c] * ZE[c];
 		}
 		for (k = 0; k < p; k++) pl += f->beta[k] * g->sxy[k];
+		if (g->dc) { for (i = 0; i < n1; i++) { pl += g->wo[i] * log(f->th_o[i]) + g->wi[i] * log(f->th_i[i]); } }
 		free(ZE); free(ZEX); free(ZEXX); free(gb); free(H); free(dl); free(bt); free(Ht);
 	} else {
 		double *gm = malloc(sizeof(double) * cells), *hm = malloc(sizeof(double) * cells), *gb = malloc(sizeof(double) * p), *hbm = malloc(sizeof(double) * cells * p), *hbb = malloc(sizeof(double) * p * p);
@@ -842,6 +892,10 @@ static void vem_tol(const Net *g, Fit *f, Work *w, double tol) {
 	if (g->kind) clamp_tau(f->tau2, g->n2, f->Q2);
 	f->PL = g->p ? m_step_cov(g, f, w) : g->kind ? m_step_lbm(g, f, w) : m_step_sbm(g, f, w);
 	J = f->PL + f->H;
+	if (trivial && g->dc && g->p) {   /* one block: the actor weights and the coefficients alternate until the likelihood stops increasing */
+		for (it = 0; it < 2000; it++) { double o = f->PL; f->PL = m_step_cov(g, f, w); if (!(f->PL - o > 1e-11 * (fabs(o) + 1))) break; }
+		J = f->PL + f->H;
+	}
 	if (!trivial) {
 		for (it = 0; it < MAXIT; it++) {
 			if (g->p) e_step_cov(g, f, w); else if (g->kind) e_step_lbm(g, f, w); else e_step_sbm(g, f, w);
@@ -1928,7 +1982,7 @@ STDLL stata_call(int argc, char *argv[]) {
 		if (!kind) { n2 = n; Q2min = Q2max = 0; }
 		if (model < 0 || model > 3 || n < 2 || Qmin < 1 || Qmax < Qmin || Qmax > n || ncov < 0 || ncov > MAXCOV || L != HDR + (long)(1 + ncov) * n * n2) { SF_error("sbm_vem: the model block is invalid\n"); return 198; }
 		if (kind && (n2 < 2 || Q2min < 1 || Q2max < Q2min || Q2max > n2)) { SF_error("sbm_vem: the model block is invalid\n"); return 198; }
-		if (dc && ncov > 0) { SF_error("sbm_vem: degree correction cannot be combined with covariates\n"); return 198; }
+		if (dc && ncov > 0 && (model != 1 || kind)) { SF_error("sbm_vem: degree correction with covariates is available for the Poisson model of one-mode networks\n"); return 198; }
 		if (bvar && model != 3 && (model != 2 || dc || ncov > 0 || s2fix > 0)) { SF_error("sbm_vem: block-specific variances need the Gaussian model without covariates and without a fixed variance\n"); return 198; }
 		if (model == 3) {
 			if (kind || dc || ncov > 0 || s2fix > 0) { SF_error("sbm_vem: the zero-inflated Poisson model is available for one-mode networks without covariates, degree correction and fixed variance\n"); return 198; }
@@ -2013,7 +2067,7 @@ STDLL stata_call(int argc, char *argv[]) {
 			for (i = 0; i < n; i++) for (e = g.ao.p[i]; e < g.ao.p[i + 1]; e++) { g.wo[i] += g.ao.v[e]; if (sep) g.wi[g.ao.j[e]] += g.ao.v[e]; }
 			for (i = 0; i < n; i++) g.sumw += g.wo[i];
 			if (g.sumw <= 0) { SF_error("sbm_vem: the network has no ties\n"); return 198; }
-			for (i = 0; i < n; i++) for (e = g.ao.p[i]; e < g.ao.p[i + 1]; e++) g.cst += ((directed || kind) ? 1.0 : 0.5) * g.ao.v[e] * log(g.wo[i] * g.wi[g.ao.j[e]]);
+			if (!ncov) for (i = 0; i < n; i++) for (e = g.ao.p[i]; e < g.ao.p[i + 1]; e++) g.cst += ((directed || kind) ? 1.0 : 0.5) * g.ao.v[e] * log(g.wo[i] * g.wi[g.ao.j[e]]);
 		}
 		tot = 0;
 		if (kind) { for (k = Qmin; k <= Qmax; k++) for (j = Q2min; j <= Q2max; j++) tot += fit_len(&g, (int)k, (int)j); }
