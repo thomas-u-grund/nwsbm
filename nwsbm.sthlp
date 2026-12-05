@@ -90,6 +90,17 @@ The ICL printed by default is therefore the approximation of {cmd:blockmodels} a
 The block labels are arbitrary; with {opt orderblocks} the blocks are numbered by decreasing size (the number of actors by most probable block; for a two-mode network each mode separately), all results ({cmd:e(pi)}, {cmd:e(alpha)}, {cmd:e(blocksize)}, {cmd:e(sigma2_block)} and the memberships of {opt generate()}) follow that order. Without covariates the cost of an iteration grows with the number of ties and blocks, not with the square of the number of actors, but each Q is started many times: reduce {opt restarts()}, or try {opt fast} and compare it with a fit without it, for large networks.
 
 
+{title:Multiplex networks}
+
+{pstd}
+Several one-mode networks on the same actors (all directed or all undirected) are fitted as one multiplex model by naming them all:
+
+{phang2}{cmd:nwsbm} {it:net1 net2} [{it:net3} ...]{cmd:,} [{opt model(families)} {opt blocks(#)} {opt maxblocks(#)} {opt minblocks(#)} {opt selfloops} {opt seed(#)} {opt rest:arts(#)} {opt gen:erate(stub)} {opt replace}]
+
+{pstd}
+The layers share the blocks of the actors and are independent given the blocks; every layer has its own block parameter matrix (and, for the Gaussian family, its own variance). {opt model()} gives one family for all layers or one family per layer (for example {cmd:model(bernoulli poisson)}). The fit follows R {cmd:sbm} ({cmd:estimateMultiplexSBM} with independent layers): variational EM, ICL = PL - 1/2 [sum over layers of (parameters x log of the number of observed pairs) + (Q - 1) log n], Q chosen by the largest ICL. {cmd:e(pi1)}, {cmd:e(pi2)}, ... are the block parameters of the layers, {cmd:e(sigma2)} the variances (0 for other families), {cmd:e(layers)} the number of layers; {cmd:estat icl} and {opt generate()} work, the other {cmd:estat} commands and {cmd:nwsbmplot} do not. As in {cmd:sbm}, the Poisson constant (sum of log y!) is not part of the multiplex log likelihood. Self-loops are ignored as in the one-layer fit; {opt selfloops} counts the diagonal as observed zeros, as {cmd:sbm} does, which makes the ICL equal to the one of {cmd:sbm}. Not available: {opt degreecorrected}, {opt greedy}, {opt blockvar}, covariates, {opt sigma2()}, {cmd:icl(exact)}, missing ties in a layer are treated as no tie in the starts but are skipped in the likelihood.
+
+
 {title:Postestimation}
 
 {p 8 16 2}{cmd:estat icl}{p_end}
@@ -110,7 +121,7 @@ The block labels are arbitrary; with {opt orderblocks} the blocks are numbered b
 {title:Not in this version}
 
 {pstd}
-Multiplex and dynamic networks, zero-inflated models and covariates with the degree-corrected model or with {opt blockvar} are not available.
+Dynamic networks, zero-inflated models and covariates with the degree-corrected model or with {opt blockvar} are not available.
 
 
 {title:Examples}

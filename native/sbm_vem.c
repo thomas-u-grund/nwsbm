@@ -1764,6 +1764,8 @@ static int run_lbm(Net *g, int Q1min, int Q1max, int Q2min, int Q2max, int resta
 	return 0;
 }
 
+#include "sbm_multi.inc"
+
 /* ---------- plugin entry ---------- */
 STDLL stata_call(int argc, char *argv[]) {
 	char *buf, *tok;
@@ -1779,6 +1781,7 @@ STDLL stata_call(int argc, char *argv[]) {
 	tok = strtok(NULL, " \t");
 	L = tok ? (long)atof(tok) : 0;
 	free(buf);
+	if (code == 20) { int rc20 = multi_entry(); return rc20; }
 	if (code != 10) { SF_error("sbm_vem: unknown code (plugin and package versions do not match)\n"); return 198; }
 	{
 		ST_double v; int n, n2, directed, model, Qmin, Qmax, Q2min, Q2max, restarts, nthr, kind, dc, fast, ncov, bvar; unsigned long long seed; double s2fix;

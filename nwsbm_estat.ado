@@ -68,6 +68,10 @@ end
 capture program drop _nwsbm_estat_blocks
 program _nwsbm_estat_blocks, rclass
 	syntax [, noHEader]
+	if e(layers) < . {
+		di as error "estat blocks is not available after a multiplex fit; the block parameters of the layers are in e(pi1), e(pi2), ..."
+		exit 198
+	}
 	tempname PI SZ AL S
 	local two = ("`e(membership)'" == "LBM")
 	matrix `PI' = e(pi)
@@ -134,6 +138,10 @@ end
 capture program drop _nwsbm_chk
 program _nwsbm_chk
 	args what
+	if e(layers) < . {
+		di as error "estat `what' is not available after a multiplex fit"
+		exit 198
+	}
 	if "`e(membership)'" == "LBM" {
 		di as error "estat `what' is available for one-mode networks"
 		exit 198

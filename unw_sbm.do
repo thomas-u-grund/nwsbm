@@ -34,6 +34,7 @@ capture mata: mata drop SbmFitted()
 capture mata: mata drop SbmSimulate()
 capture mata: mata drop SbmStats()
 capture mata: mata drop SbmBoot()
+capture mata: mata drop SbmMultiFit()
 capture mata: mata drop sbm_matchperm()
 
 mata:
@@ -82,6 +83,7 @@ class SbmNat {
 	void open()
 	void close()
 	real colvector run()
+	real colvector runraw()
 }
 
 void SbmNat::open()
@@ -142,6 +144,19 @@ real colvector SbmNat::run(real matrix y, real scalar directed, real scalar mode
 	if (need > st_nobs()) st_addobs(need - st_nobs())
 	st_store((1::L), 1, blob)
 	stata("plugin call sbmnative v1 v2, " + char(34) + "10 " + strofreal(L) + char(34))
+	return(st_data((1::tot), 2))
+}
+
+// sends a ready blob with plugin code 20 (multiplex model) and returns the first tot rows of the output
+real colvector SbmNat::runraw(real colvector blob, real scalar tot, real scalar code)
+{
+	real scalar need
+
+	L = rows(blob)
+	need = max((L, tot, 4))
+	if (need > st_nobs()) st_addobs(need - st_nobs())
+	st_store((1::L), 1, blob)
+	stata("plugin call sbmnative v1 v2, " + char(34) + strofreal(code) + " " + strofreal(L) + char(34))
 	return(st_data((1::tot), 2))
 }
 
@@ -849,6 +864,66 @@ real matrix SbmBoot(real scalar reps, real scalar directed, real scalar model, r
 	__nwsbm_tau = tau0
 	__nwsbm_tau2 = tau20
 	return(out)
+}
+
+// Multiplex model: ys is a rowvector of L (n x n) matrices given as the horizontal join (n x nL); models: 0/1/2 per layer. Sets __nwsbm_tau and the Stata
+// matrices <tab> (Q ICL J PL H npar), <pre>1 ... <pre>L (block parameters of the layers), <pre>s2 (1 x L variances), <alpha>, <size> of the selected Q.
+real scalar SbmMultiFit(real matrix ycat, real scalar directed, real scalar loops, real rowvector models, real scalar qmin, real scalar qmax, real scalar seed, real scalar restarts,
+	string scalar tabname, string scalar pre, string scalar alphaname, string scalar sizename)
+{
+	class SbmNat scalar nat
+	external real matrix __nwsbm_tau, __nwsbm_tau2
+	real scalar n, L, l, q, tot, off, best, i, k, qq, mx
+	real colvector blob, out
+	real matrix tab, tau, pm
+	real rowvector s2v, hs, alv
+
+	n = rows(ycat)
+	L = cols(ycat) / n
+	blob = (SBM_PROTOCOL_NEEDED() \ n \ directed \ L \ qmin \ qmax \ seed \ restarts \ loops \ models')
+	for (l = 1; l <= L; l++) blob = blob \ vec(ycat[., ((l - 1) * n + 1)..(l * n)]')
+	tot = 0
+	for (q = qmin; q <= qmax; q++) tot = tot + 6 + n * q + L * (q * q + 1) + q
+	nat.open()
+	out = nat.runraw(blob, tot, 20)
+	nat.close()
+	tab = J(qmax - qmin + 1, 6, .)
+	off = 0
+	best = .
+	mx = -1e300
+	for (q = qmin; q <= qmax; q++) {
+		k = q - qmin + 1
+		tab[k, .] = (q, out[off + 1], out[off + 2], out[off + 3], out[off + 4], out[off + 5])
+		if (out[off + 1] > mx + 1e-9 * abs(mx)) {
+			mx = out[off + 1]
+			best = k
+		}
+		off = off + 6
+		if (k == best) tau = colshape(out[(off + 1)::(off + n * q)], q)
+		off = off + n * q
+		if (k == best) {
+			pm = J(0, q, .)
+			s2v = J(1, L, .)
+			for (l = 1; l <= L; l++) {
+				st_matrix(pre + strofreal(l), colshape(out[(off + 1)::(off + q * q)], q))
+				s2v[l] = out[off + q * q + 1]
+				off = off + q * q + 1
+			}
+			alv = out[(off + 1)::(off + q)]'
+			off = off + q
+		}
+		else off = off + L * (q * q + 1) + q
+	}
+	qq = tab[best, 1]
+	__nwsbm_tau = tau
+	__nwsbm_tau2 = J(0, 0, .)
+	hs = J(1, qq, 0)
+	for (i = 1; i <= n; i++) hs[(select(1..qq, tau[i, .] :== max(tau[i, .])))[1]] = hs[(select(1..qq, tau[i, .] :== max(tau[i, .])))[1]] + 1
+	st_matrix(tabname, tab)
+	st_matrix(pre + "s2", s2v)
+	st_matrix(alphaname, alv)
+	st_matrix(sizename, hs)
+	return(qq)
 }
 
 end
