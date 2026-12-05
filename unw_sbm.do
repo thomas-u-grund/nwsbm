@@ -30,6 +30,9 @@ capture mata: mata drop sbm_checkvalues()
 capture mata: mata drop sbm_pushcov()
 capture mata: mata drop sbm_pushvar()
 capture mata: mata drop sbm_checkmodes()
+capture mata: mata drop SbmFitted()
+capture mata: mata drop SbmSimulate()
+capture mata: mata drop SbmStats()
 
 mata:
 mata set matastrict off
@@ -692,5 +695,77 @@ void SbmActLab(string scalar vn, real scalar two, real scalar srt)
 	st_local("__m1", s1)
 	st_local("__m2", s2)
 }
+
+// expected value of every tie under the fitted model: tau * pi * tau' (the variational posterior of the memberships, as R sbm predict()); the
+// diagonal is 0. One-mode, no covariates, no degree correction.
+real matrix SbmFitted()
+{
+	external real matrix __nwsbm_tau
+	real matrix P
+
+	P = __nwsbm_tau * st_matrix("e(pi)") * __nwsbm_tau'
+	_diag(P, 0)
+	return(P)
+}
+
+// one network drawn from the fitted model (R sbm sampleSBM): memberships from alpha (usemap = 0) or the most probable blocks (usemap = 1),
+// then ties from the family with the block parameters of e(pi). model 0 = Bernoulli, 1 = Poisson, 2 = Gaussian (variance e(sigma2) or by
+// block pair, e(sigma2_block)). Undirected networks are symmetric, the diagonal is 0.
+real matrix SbmSimulate(real scalar directed, real scalar model, real scalar usemap, real scalar bvar)
+{
+	external real matrix __nwsbm_tau
+	real scalar n, q, i
+	real colvector z, u
+	real rowvector cs
+	real matrix pm, mu, y, s2
+
+	n = rows(__nwsbm_tau)
+	q = cols(__nwsbm_tau)
+	pm = st_matrix("e(pi)")
+	z = J(n, 1, 1)
+	if (usemap) {
+		for (i = 1; i <= n; i++) z[i] = (select(1..q, __nwsbm_tau[i, .] :== max(__nwsbm_tau[i, .])))[1]
+	}
+	else {
+		cs = runningsum(st_matrix("e(alpha)"))
+		u = runiform(n, 1)
+		for (i = 1; i <= n; i++) z[i] = 1 + sum(u[i] :> cs[1..(q - 1)])
+	}
+	mu = pm[z, z]
+	if (model == 0) y = (runiform(n, n) :< mu)
+	else if (model == 1) y = rpoisson(1, 1, mu)
+	else {
+		if (bvar) s2 = st_matrix("e(sigma2_block)")[z, z]
+		else s2 = J(n, n, st_numscalar("e(sigma2)"))
+		y = rnormal(1, 1, mu, sqrt(s2))
+	}
+	_diag(y, 0)
+	if (!directed) y = uppertriangle(y, 0) + uppertriangle(y, 0)'
+	return(y)
+}
+
+// summary statistics of a one-mode network y (diagonal ignored): 1 mean tie value, 2 sd of out-strength, 3 sd of in-strength, 4 maximal
+// out-strength, 5 maximal in-strength, 6 transitivity of the binary network (ties y > 0): ties i->k closing a path i->j->k over all such paths,
+// 7 reciprocity (share of ties that are reciprocated; directed only, else .)
+real rowvector SbmStats(real matrix y, real scalar directed)
+{
+	real scalar n, t2, np, rc
+	real matrix b, b2
+	real colvector so, si
+
+	n = rows(y)
+	so = rowsum(y)
+	si = colsum(y)'
+	b = (y :> 0)
+	_diag(b, 0)
+	b2 = b * b
+	_diag(b2, 0)
+	np = sum(b2)
+	t2 = np > 0 ? sum(b2 :* b) / np : .
+	rc = .
+	if (directed & sum(b) > 0) rc = sum(b :* b') / sum(b)
+	return((sum(y) / (n * (n - 1)), sqrt(variance(so)[1, 1]), sqrt(variance(si)[1, 1]), max(so), max(si), t2, rc))
+}
+
 
 end

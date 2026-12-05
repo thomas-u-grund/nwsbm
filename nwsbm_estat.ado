@@ -14,8 +14,20 @@ program nwsbm_estat, rclass
 		_nwsbm_estat_blocks `rest'
 		return add
 	}
+	else if "`sub'" == "fitted" | ("`sub'" != "" & `len' >= 3 & "`sub'" == substr("fitted", 1, `len')) {
+		_nwsbm_estat_fitted `rest'
+		return add
+	}
+	else if "`sub'" == "simulate" | ("`sub'" != "" & `len' >= 3 & "`sub'" == substr("simulate", 1, `len')) {
+		_nwsbm_estat_simulate `rest'
+		return add
+	}
+	else if "`sub'" == "gof" {
+		_nwsbm_estat_gof `rest'
+		return add
+	}
 	else {
-		di as error "estat `sub' is not available after nwsbm; use {bf:estat icl} or {bf:estat blocks}"
+		di as error "estat `sub' is not available after nwsbm; use {bf:estat icl}, {bf:estat blocks}, {bf:estat fitted}, {bf:estat simulate} or {bf:estat gof}"
 		error 198
 	}
 end
@@ -112,4 +124,156 @@ program _nwsbm_estat_blocks, rclass
 	else {
 		di as text "Within: connectivity within the block (the diagonal of the connectivity matrix)."
 	}
+end
+
+* ---- fitted values, simulation and goodness of fit (one-mode networks without covariates and without degree correction) ----
+capture program drop _nwsbm_chk
+program _nwsbm_chk
+	args what
+	if "`e(membership)'" == "LBM" {
+		di as error "estat `what' is available for one-mode networks"
+		exit 198
+	}
+	if e(ncov) > 0 {
+		di as error "estat `what' is not available after a fit with covariates"
+		exit 198
+	}
+	if "`e(degreecorrected)'" == "yes" {
+		di as error "estat `what' is not available after a degree-corrected fit"
+		exit 198
+	}
+	capture mata: mata describe __nwsbm_tau
+	if _rc {
+		di as error "the memberships of the fit are no longer available; refit before estat `what'"
+		exit 498
+	}
+end
+
+* a network of nwcommands from the Mata matrix __nwsbm_out
+capture program drop _nwsbm_mknet
+program _nwsbm_mknet
+	syntax name(name=nm), [valued replace]
+	local n = e(N)
+	local dir = cond(e(directed), "directed", "undirected")
+	capture _nwsyntax `nm', max(1)
+	local exists = (_rc == 0)
+	if `exists' & "`replace'" == "" {
+		di as error "{p 0 0 2}network {bf:`nm'} exists already; use another name or the replace option.{p_end}"
+		exit 110
+	}
+	if `exists' nwdrop `nm'
+	preserve
+	clear
+	quietly set obs `n'
+	forvalues j = 1/`n' {
+		quietly gen double __sbmo`j' = .
+	}
+	mata: st_store(., ., __nwsbm_out)
+	nwset __sbmo*, name(`nm') `dir' `valued'
+	restore
+end
+
+capture program drop _nwsbm_estat_fitted
+program _nwsbm_estat_fitted, rclass
+	version 14
+	syntax , GENerate(string) [REPLACE]
+	_nwsbm_chk fitted
+	capture mata: mata drop __nwsbm_out
+	mata: __nwsbm_out = SbmFitted()
+	_nwsbm_mknet `generate', valued `replace'
+	mata: st_numscalar("__nwsbm_mp", sum(__nwsbm_out) / (rows(__nwsbm_out) * (rows(__nwsbm_out) - 1)))
+	return scalar mean = scalar(__nwsbm_mp)
+	scalar drop __nwsbm_mp
+	capture mata: mata drop __nwsbm_out
+	di as text "Expected tie values of the fitted `e(model)' model (membership probabilities times block parameters) stored as the valued network {bf:`generate'}."
+end
+
+capture program drop _nwsbm_estat_simulate
+program _nwsbm_estat_simulate, rclass
+	version 14
+	syntax , GENerate(string) [NSIM(integer 1) SEED(integer -1) MAPmembers REPLACE]
+	_nwsbm_chk simulate
+	if `nsim' < 1 | `nsim' > 10000 {
+		di as error "nsim() must be between 1 and 10000"
+		exit 198
+	}
+	if `seed' >= 0 set seed `seed'
+	local model = cond("`e(model)'" == "bernoulli", 0, cond("`e(model)'" == "poisson", 1, 2))
+	local bvar = ("`e(blockvar)'" == "yes")
+	local um = ("`mapmembers'" != "")
+	local valued = cond(`model' == 0, "", "valued")
+	forvalues s = 1/`nsim' {
+		local nm = cond(`nsim' == 1, "`generate'", "`generate'_`s'")
+		capture mata: mata drop __nwsbm_out
+		mata: __nwsbm_out = SbmSimulate(`=e(directed)', `model', `um', `bvar')
+		_nwsbm_mknet `nm', `valued' `replace'
+	}
+	capture mata: mata drop __nwsbm_out
+	return scalar nsim = `nsim'
+	di as text "`nsim' network(s) drawn from the fitted `e(model)' model (" cond(`um', "blocks fixed at the most probable ones", "blocks drawn from the estimated proportions") ") stored as {bf:" cond(`nsim' == 1, "`generate'", "`generate'_1 ... `generate'_`nsim'") "}."
+end
+
+capture program drop _nwsbm_estat_gof
+program _nwsbm_estat_gof, rclass
+	version 14
+	syntax [, NSIM(integer 100) SEED(integer -1) MAPmembers]
+	_nwsbm_chk gof
+	if `nsim' < 10 | `nsim' > 10000 {
+		di as error "nsim() must be between 10 and 10000"
+		exit 198
+	}
+	if `seed' >= 0 set seed `seed'
+	local netname "`e(network)'"
+	_nwsyntax `netname', max(1)
+	local dir = e(directed)
+	local model = cond("`e(model)'" == "bernoulli", 0, cond("`e(model)'" == "poisson", 1, 2))
+	local bvar = ("`e(blockvar)'" == "yes")
+	local um = ("`mapmembers'" != "")
+	capture mata: mata drop __nwsbm_yo __nwsbm_sim
+	mata: __nwsbm_yo = sbm_ymat(*(`netobj'->get_matrix()), `dir')
+	mata: st_local("miss", strofreal(sum(__nwsbm_yo :>= .)))
+	if `miss' > 0 {
+		capture mata: mata drop __nwsbm_yo
+		di as error "estat gof does not handle a network with missing ties"
+		exit 198
+	}
+	tempname OBS SIM
+	mata: st_matrix("`OBS'", SbmStats(__nwsbm_yo, `dir'))
+	mata: __nwsbm_sim = J(`nsim', 7, .); for (__k = 1; __k <= `nsim'; __k++) __nwsbm_sim[__k, .] = SbmStats(SbmSimulate(`dir', `model', `um', `bvar'), `dir')
+	mata: st_matrix("`SIM'", __nwsbm_sim)
+	capture mata: mata drop __nwsbm_yo __nwsbm_sim __k
+	local names "mean_tie sd_outstrength sd_instrength max_outstrength max_instrength transitivity reciprocity"
+	local labs `" "Mean tie value" "SD out-strength" "SD in-strength" "Max out-strength" "Max in-strength" "Transitivity" "Reciprocity" "'
+	tempname R
+	matrix `R' = J(7, 6, .)
+	di
+	di as text "Goodness of fit: observed network against `nsim' networks simulated from the fitted `e(model)' model"
+	di as text "{hline 20}{c TT}{hline 56}"
+	di as text %19s "Statistic" " {c |}" %10s "Observed" %10s "Sim. mean" %10s "Sim. SD" %10s "2.5%" %10s "97.5%" %10s "P-value"
+	di as text "{hline 20}{c +}{hline 56}"
+	forvalues j = 1/7 {
+		if `j' > 1 & `j' != 2 & `j' != 4 & `j' != 6 & !`dir' continue
+		if `j' == 7 & !`dir' continue
+		local ob = `OBS'[1, `j']
+		if `ob' >= . continue
+		mata: __v = select(st_matrix("`SIM'")[., `j'], st_matrix("`SIM'")[., `j'] :< .)
+		mata: st_numscalar("__m", mean(__v)); st_numscalar("__s", sqrt(variance(__v)[1, 1])); st_numscalar("__p", (1 + sum(abs(__v :- mean(__v)) :>= abs(`ob' - mean(__v)) - 1e-12)) / (rows(__v) + 1))
+		mata: __vs = sort(__v, 1); st_numscalar("__lo", __vs[max((1, ceil(0.025 * rows(__vs))))]); st_numscalar("__hi", __vs[min((rows(__vs), ceil(0.975 * rows(__vs))))])
+		local lab : word `j' of `labs'
+		di as text %19s "`lab'" " {c |}" as result %10.4f `ob' %10.4f scalar(__m) %10.4f scalar(__s) %10.4f scalar(__lo) %10.4f scalar(__hi) %10.3f scalar(__p)
+		matrix `R'[`j', 1] = `ob'
+		matrix `R'[`j', 2] = scalar(__m)
+		matrix `R'[`j', 3] = scalar(__s)
+		matrix `R'[`j', 4] = scalar(__lo)
+		matrix `R'[`j', 5] = scalar(__hi)
+		matrix `R'[`j', 6] = scalar(__p)
+	}
+	di as text "{hline 20}{c BT}{hline 56}"
+	di as text "P-value: share of simulated statistics at least as far from their mean as the observed one (Monte Carlo, two-sided)."
+	capture mata: mata drop __v __vs
+	capture scalar drop __m __s __p __lo __hi
+	matrix colnames `R' = observed simmean simsd lo95 hi95 pvalue
+	matrix rownames `R' = `names'
+	return matrix gof = `R'
+	return scalar nsim = `nsim'
 end

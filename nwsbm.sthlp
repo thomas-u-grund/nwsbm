@@ -94,9 +94,16 @@ The block labels are arbitrary; with {opt orderblocks} the blocks are numbered b
 
 {p 8 16 2}{cmd:estat icl}{p_end}
 {p 8 16 2}{cmd:estat blocks}{p_end}
+{p 8 16 2}{cmd:estat fitted}{cmd:,} {opt gen:erate(name)} [{opt replace}]{p_end}
+{p 8 16 2}{cmd:estat simulate}{cmd:,} {opt gen:erate(name)} [{opt nsim(#)} {opt seed(#)} {opt map:members} {opt replace}]{p_end}
+{p 8 16 2}{cmd:estat gof}[{cmd:,} {opt nsim(#)} {opt seed(#)} {opt map:members}]{p_end}
 
 {pstd}
 {cmd:estat icl} lists the ICL, J, PL, H and number of parameters of every fitted Q (returned in {cmd:r(table)}); {cmd:estat blocks} lists size, proportion and within-block connectivity (two-mode: mean tie value) of the blocks (returned in {cmd:r(blocks)}, {cmd:r(blocks2)}). {help nwsbmplot} draws the blocked adjacency matrix and the block graph.
+
+
+{pstd}
+{cmd:estat fitted} stores the expected value of every tie under the fitted model (the membership probabilities times the block parameters, as R {cmd:sbm}'s {cmd:predict()}) as a valued network; {cmd:r(mean)} is the mean. {cmd:estat simulate} draws {opt nsim()} networks from the fitted model (blocks drawn from the estimated block proportions, or kept at the most probable blocks with {opt mapmembers}; ties from the Bernoulli, Poisson or Gaussian family with the estimated parameters) and stores them as {it:name} (one draw) or {it:name}_1, {it:name}_2, ... {cmd:estat gof} compares the observed network with {opt nsim()} (default 100) simulated ones in the mean tie value, the standard deviation and maximum of the out-strength (and in-strength if directed), the transitivity of the binary network (ties greater than 0) and, if directed, the reciprocity; it lists the observed value, the mean, standard deviation and 2.5 and 97.5 percent points of the simulated values and a two-sided Monte Carlo p-value, and returns them in {cmd:r(gof)}. These three commands are available after one-mode fits without covariates and without degree correction; {cmd:estat gof} needs a network without missing ties. The simulation uses the point estimates (it is not a posterior predictive draw).
 
 
 {title:Not in this version}
