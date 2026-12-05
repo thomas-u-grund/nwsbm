@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- `model(zipoisson)`: zero-inflated Poisson block model for one-mode count networks (structural-zero probability and Poisson rate per pair of blocks, `e(zeroprob)`, `e(pi)`). No counterpart in R `sbm`; verified against independent ML fits, the exact marginal likelihood of a tiny network and planted recovery (test `cscripts/test_nwsbm_zip.do`, reference `dev/ref_zip.R`). Needs the rebuilt plugin.
 - `icl(exact)` for the Gaussian model with dyadic covariates (one-mode, common variance): closed-form integral over block means, coefficients and variance; verified against an independent marginal-likelihood computation to 1e-8 (test `cscripts/test_nwsbm_exactgcov.do`, reference `dev/ref_exact_gcov.R`). No counterpart in R.
 - `estat bootstrap` after a fit with covariates: parametric bootstrap standard errors of the coefficients (test `cscripts/test_nwsbm_bootcov.do`). No counterpart in R `sbm`.
 - `estat gof, ppc`: full posterior predictive check (memberships and block parameters drawn from the posterior, replicated networks, seven statistics plus a Pearson discrepancy, posterior predictive p-values; test `cscripts/test_nwsbm_ppc.do`). No counterpart in R `sbm`.

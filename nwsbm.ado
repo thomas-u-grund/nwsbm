@@ -57,11 +57,16 @@ program nwsbm, eclass
 	local __nmx : word count `maxblocks'
 	local __nmn : word count `minblocks'
 	if "`model'" == "" local model "bernoulli"
-	if !inlist("`model'", "bernoulli", "poisson", "gaussian") {
-		di as error "model() must be bernoulli, poisson or gaussian"
+	if !inlist("`model'", "bernoulli", "poisson", "gaussian", "zipoisson") {
+		di as error "model() must be bernoulli, poisson, gaussian or zipoisson"
 		error 198
 	}
-	local __model = cond("`model'" == "bernoulli", 0, cond("`model'" == "poisson", 1, 2))
+	local __model = cond("`model'" == "bernoulli", 0, cond("`model'" == "poisson", 1, cond("`model'" == "gaussian", 2, 3)))
+	local __zip = ("`model'" == "zipoisson")
+	if `__zip' & ("`degreecorrected'`blockvar'`covariates'`absdiff'`same'`signeddiff'`greedy'" != "" | "`icl'" == "exact" | `sigma2' != -1) {
+		di as error "{p 0 0 2}model(zipoisson) does not take degreecorrected, blockvar, covariates(), absdiff(), same(), signeddiff(), greedy, icl(exact) or sigma2().{p_end}"
+		error 198
+	}
 	if "`degreecorrected'" != "" & "`model'" != "poisson" {
 		di as error "degreecorrected needs model(poisson)"
 		error 198
@@ -173,7 +178,7 @@ program nwsbm, eclass
 	mata: st_local("__bad", strofreal(sbm_checkvalues(__nwsbm_y, `__model')))
 	if `__bad' == 1 {
 		capture mata: mata drop __nwsbm_y
-		di as error "model(poisson) needs non-negative integer ties (counts)"
+		di as error "model(`model') needs non-negative integer ties (counts)"
 		error 198
 	}
 	if `__bad' == 2 {
@@ -357,13 +362,14 @@ program nwsbm, eclass
 	}
 	matrix colnames `AL' = `__bn'
 	matrix colnames `BS' = `__bn'
-	if `__bvar' {
+	if `__bvar' | `__zip' {
 		tempname S2B
 		matrix `S2B' = __nwsbm_S2
 		capture matrix drop __nwsbm_S2
 		matrix rownames `S2B' = `__bn'
 		matrix colnames `S2B' = `=cond(`__kind', "`__bn2'", "`__bn'")'
-		ereturn matrix sigma2_block = `S2B'
+		if `__zip' ereturn matrix zeroprob = `S2B'
+		else ereturn matrix sigma2_block = `S2B'
 	}
 	ereturn matrix pi = `PI'
 	ereturn matrix alpha = `AL'
@@ -464,11 +470,16 @@ program _nwsbm_display
 		matrix list e(alpha2), noheader format(%9.4f)
 	}
 	if "`e(model)'" == "bernoulli" local what "Block connectivity, tie probability"
+	else if "`e(model)'" == "zipoisson" local what "Block connectivity, rate of the Poisson part (the structural-zero probabilities are in e(zeroprob))"
 	else if "`e(model)'" == "poisson" local what "Block connectivity, expected tie value"
 	else local what "Block means, expected tie value"
 	if e(ncov) > 0 local what "`what' (all covariates 0)"
 	di as text "`what', from the row block to the column block:"
 	matrix list e(pi), noheader format(%9.4f)
+	if "`e(model)'" == "zipoisson" {
+		di as text "Probability of a structural zero, from the row block to the column block:"
+		matrix list e(zeroprob), noheader format(%9.4f)
+	}
 	if "`e(blockvar)'" == "yes" {
 		di as text "Block variances, from the row block to the column block:"
 		matrix list e(sigma2_block), noheader format(%9.4f)

@@ -29,7 +29,7 @@
 {synopt :{opt block:s(#)}}fit exactly this number of blocks; two numbers, {cmd:blocks(}{it:#1 #2}{cmd:)}, for a two-mode network (blocks of mode 1 and of mode 2){p_end}
 {synopt :{opt maxb:locks(#)}}fit every number of blocks from {opt minblocks()} to this value (a positive integer) and select by ICL; default {cmd:min(10, actors)} when {opt blocks()} is not given; two numbers for a two-mode network (all pairs are fitted){p_end}
 {synopt :{opt minb:locks(#)}}smallest number of blocks fitted with {opt maxblocks()}; default {cmd:1}; two numbers for a two-mode network{p_end}
-{synopt :{opt mod:el(name)}}tie model: {cmd:bernoulli} (default; ties 0 or 1), {cmd:poisson} (non-negative integer counts) or {cmd:gaussian} (real values){p_end}
+{synopt :{opt mod:el(name)}}tie model: {cmd:bernoulli} (default; ties 0 or 1), {cmd:poisson} (non-negative integer counts), {cmd:zipoisson} (zero-inflated Poisson counts, one-mode) or {cmd:gaussian} (real values){p_end}
 {synopt :{opt degree:corrected}}degree-corrected block model; with {cmd:model(poisson)}, one-mode and two-mode networks{p_end}
 {synopt :{opt sig:ma2(#)}}fix the variance of the Gaussian model; default: one common variance, estimated{p_end}
 {synopt :{opt blockv:ar}}Gaussian model with a variance for every pair of blocks{p_end}
@@ -99,6 +99,12 @@ Several one-mode networks on the same actors (all directed or all undirected) ar
 
 {pstd}
 The layers share the blocks of the actors and are independent given the blocks; every layer has its own block parameter matrix (and, for the Gaussian family, its own variance). {opt model()} gives one family for all layers or one family per layer (for example {cmd:model(bernoulli poisson)}). The fit follows R {cmd:sbm} ({cmd:estimateMultiplexSBM} with independent layers): variational EM, ICL = PL - 1/2 [sum over layers of (parameters x log of the number of observed pairs) + (Q - 1) log n], Q chosen by the largest ICL. {cmd:e(pi1)}, {cmd:e(pi2)}, ... are the block parameters of the layers, {cmd:e(sigma2)} the variances (0 for other families), {cmd:e(layers)} the number of layers; {cmd:estat icl} and {opt generate()} work, the other {cmd:estat} commands and {cmd:nwsbmplot} do not. As in {cmd:sbm}, the Poisson constant (sum of log y!) is not part of the multiplex log likelihood. Self-loops are ignored as in the one-layer fit; {opt selfloops} counts the diagonal as observed zeros, as {cmd:sbm} does, which makes the ICL equal to the one of {cmd:sbm}. Not available: {opt degreecorrected}, {opt greedy}, {opt blockvar}, covariates, {opt sigma2()}, {cmd:icl(exact)}, missing ties in a layer are treated as no tie in the starts but are skipped in the likelihood.
+
+
+{title:Zero-inflated counts}
+
+{pstd}
+{cmd:model(zipoisson)} fits a zero-inflated Poisson block model to a one-mode network of counts: the tie between actors of blocks {it:q} and {it:l} is a structural zero with probability {it:z}({it:q},{it:l}) and otherwise a Poisson count with rate {it:lambda}({it:q},{it:l}). {cmd:e(pi)} holds the rates {it:lambda} and {cmd:e(zeroprob)} the structural-zero probabilities (undirected networks: symmetric matrices); the ICL counts two parameters per pair of blocks. The fit is variational EM (inner EM for every pair of blocks). There is no counterpart in R {cmd:sbm}; the model is verified against independent maximum-likelihood fits of the one-block and of the planted-partition models, against the exact maximum of the marginal likelihood over all partitions of a network with 8 actors (the lower bound does not exceed it and lies within 2 of it), and by recovering planted blocks. Not available with {opt degreecorrected}, {opt blockvar}, covariates, {opt icl(exact)}, two-mode networks and the {cmd:estat} commands except {cmd:estat icl}.
 
 
 {title:Dynamic networks}

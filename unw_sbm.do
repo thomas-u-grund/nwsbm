@@ -188,7 +188,7 @@ real scalar sbm_checkvalues(real matrix y, real scalar model)
 	real matrix o
 	o = select(vec(y), vec(y) :< .)
 	if (rows(o) == 0) return(0)
-	if (model == 1) return((min(o) < 0 | any(o :!= floor(o))) ? 1 : 0)
+	if (model == 1 | model == 3) return((min(o) < 0 | any(o :!= floor(o))) ? 1 : 0)
 	if (model == 0) return(any((o :!= 0) :& (o :!= 1)) ? 2 : 0)
 	return(0)
 }
@@ -310,6 +310,7 @@ real scalar SbmFit(real matrix y, real scalar directed, real scalar model, real 
 	n1 = rows(y)
 	n2 = cols(y)
 	np = cols(X)
+	if (model == 3) bvar = 1
 	if (!kind) {
 		q2min = 0
 		q2max = 0

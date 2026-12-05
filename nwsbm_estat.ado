@@ -146,6 +146,10 @@ program _nwsbm_chk
 		di as error "estat `what' is available for one-mode networks"
 		exit 198
 	}
+	if "`e(model)'" == "zipoisson" {
+		di as error "estat `what' is not available after a zero-inflated fit"
+		exit 198
+	}
 	if e(ncov) > 0 & "`what'" != "bootstrap" {
 		di as error "estat `what' is not available after a fit with covariates"
 		exit 198

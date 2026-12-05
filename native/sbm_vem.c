@@ -218,6 +218,29 @@ static double mpart(const Net *g, int cells, const double *ZA, const double *ZO,
 			if (ZA[k] > 0) pl += ZA[k] * log(lam);
 			pl -= lam * ZO[k];
 		}
+	} else if (g->model == 3) {
+		/* zero-inflated Poisson: y = 0 with probability z0 (structural zero) and Poisson(lam) otherwise; statistics: ZA = sum y, ZO = cells, ZY = cells with y > 0;
+		   EM for (z0, lam) of every cell: rho = P(structural | y = 0), z0 = Z0 rho / ZO, lam = ZA / (ZO - Z0 rho); pi holds lam, s2m holds z0 */
+		for (k = 0; k < cells; k++) {
+			double Z0 = ZO[k] - ZY[k], lam, z0 = 0.1, a, ll;
+			int it;
+			if (Z0 < 1e-12) Z0 = 0;
+			if (ZO[k] <= 0) { pi[k] = 0; s2m[k] = 0; continue; }
+			lam = ZA[k] > 0 ? ZA[k] / ZO[k] : 1e-6;
+			if (ZA[k] > 0 && ZY[k] > 1e-12) lam = ZA[k] / ZY[k];
+			if (Z0 <= 0) { z0 = 0; lam = ZA[k] / ZO[k]; }
+			else for (it = 0; it < 2000; it++) {
+				double rho = z0 / (z0 + (1 - z0) * exp(-lam)), nz0 = Z0 * rho / ZO[k], nl = ZA[k] / (ZO[k] - Z0 * rho), d;
+				if (nz0 > 1 - 1e-8) nz0 = 1 - 1e-8;
+				if (!(nl > 1e-8)) nl = 1e-8;
+				d = fabs(nz0 - z0) + fabs(nl - lam); z0 = nz0; lam = nl;
+				if (d < 1e-12) break;
+			}
+			pi[k] = lam; s2m[k] = z0;
+			a = z0 + (1 - z0) * exp(-lam);
+			ll = (Z0 > 0 ? Z0 * log(a) : 0.0) + (ZA[k] > 0 ? ZA[k] * log(lam) : 0.0) + (ZY[k] > 1e-12 ? ZY[k] * (log(1 - z0) - lam) : 0.0);
+			pl += ll;
+		}
 	} else if (g->bvar) {
 		double rtot = 0;
 		for (k = 0; k < cells; k++) {
@@ -257,6 +280,11 @@ static void uv_fill(const Net *g, const Fit *f, int cells, double *U, double *V,
 		} else if (g->model == 1) {
 			if (p < LOGFLOOR) p = LOGFLOOR;
 			U[k] = log(p); V[k] = -p;
+		} else if (g->model == 3) {
+			double z0 = f->s2m[k], lam = p > LOGFLOOR ? p : LOGFLOOR, a;
+			if (z0 > 1 - 1e-8) z0 = 1 - 1e-8;
+			a = log(z0 + (1 - z0) * exp(-lam));
+			U[k] = log(lam); V[k] = a; W[k] = log(1 - z0) - lam - a;
 		} else if (g->bvar) {
 			double s2 = f->s2m[k];
 			U[k] = p / s2; V[k] = -p * p / (2 * s2) - 0.5 * log(2 * M_PI * s2); W[k] = -1 / (2 * s2);
@@ -796,7 +824,7 @@ static double m_step_cov(const Net *g, Fit *f, Work *w) {
 
 static double npar_of(const Net *g, int Q, int Q2) {
 	double np = g->kind ? (double)Q * Q2 : (g->directed ? (double)Q * Q : (double)Q * (Q + 1) / 2);
-	if (g->model == 2 && g->bvar) np *= 2;
+	if ((g->model == 2 && g->bvar) || g->model == 3) np *= 2;
 	else if (g->model == 2 && g->sigma2fix <= 0) np += 1;
 	return np + g->p;
 }
@@ -1898,10 +1926,14 @@ STDLL stata_call(int argc, char *argv[]) {
 		SF_vdata(1, 16, &v); fast = (int)v;
 		SF_vdata(1, 17, &v); ncov = (int)v;
 		if (!kind) { n2 = n; Q2min = Q2max = 0; }
-		if (model < 0 || model > 2 || n < 2 || Qmin < 1 || Qmax < Qmin || Qmax > n || ncov < 0 || ncov > MAXCOV || L != HDR + (long)(1 + ncov) * n * n2) { SF_error("sbm_vem: the model block is invalid\n"); return 198; }
+		if (model < 0 || model > 3 || n < 2 || Qmin < 1 || Qmax < Qmin || Qmax > n || ncov < 0 || ncov > MAXCOV || L != HDR + (long)(1 + ncov) * n * n2) { SF_error("sbm_vem: the model block is invalid\n"); return 198; }
 		if (kind && (n2 < 2 || Q2min < 1 || Q2max < Q2min || Q2max > n2)) { SF_error("sbm_vem: the model block is invalid\n"); return 198; }
 		if (dc && ncov > 0) { SF_error("sbm_vem: degree correction cannot be combined with covariates\n"); return 198; }
-		if (bvar && (model != 2 || dc || ncov > 0 || s2fix > 0)) { SF_error("sbm_vem: block-specific variances need the Gaussian model without covariates and without a fixed variance\n"); return 198; }
+		if (bvar && model != 3 && (model != 2 || dc || ncov > 0 || s2fix > 0)) { SF_error("sbm_vem: block-specific variances need the Gaussian model without covariates and without a fixed variance\n"); return 198; }
+		if (model == 3) {
+			if (kind || dc || ncov > 0 || s2fix > 0) { SF_error("sbm_vem: the zero-inflated Poisson model is available for one-mode networks without covariates, degree correction and fixed variance\n"); return 198; }
+			bvar = 1;
+		}
 		if (dc && model != 1) { SF_error("sbm_vem: degree correction needs the Poisson model\n"); return 198; }
 		if (!sp_init()) return 909;
 		rng_seed(&rng, seed);
@@ -1934,7 +1966,7 @@ STDLL stata_call(int argc, char *argv[]) {
 					if (ncov > 0) { g.Y[i * ncol + j] = x; g.Mf[i * ncol + j] = 1; if (und) { g.Y[j * ncol + i] = x; g.Mf[j * ncol + i] = 1; } }
 					sy += x * (und ? 2 : 1);
 					g.sumy2 += x * x * (und ? 2 : 1);
-					if (model == 1) g.cst -= lgamma(x + 1);
+					if (model == 1 || model == 3) g.cst -= lgamma(x + 1);
 					if (x != 0) {
 						ar[ma] = (int)i; ac[ma] = (int)j; av[ma] = x; ma++;
 						if (und) { ar[ma] = (int)j; ac[ma] = (int)i; av[ma] = x; ma++; }
@@ -1967,7 +1999,7 @@ STDLL stata_call(int argc, char *argv[]) {
 		else { g.ai = g.ao; g.mi = g.mo; }
 		if (bvar) {
 			double *av2 = malloc(sizeof(double) * (ma > 0 ? ma : 1)); long q2; double va;
-			for (q2 = 0; q2 < ma; q2++) av2[q2] = av[q2] * av[q2];
+			for (q2 = 0; q2 < ma; q2++) av2[q2] = model == 3 ? (av[q2] > 0 ? 1.0 : 0.0) : av[q2] * av[q2];
 			csr_build(&g.ao2, n, ar, ac, av2, ma);
 			if (kind) csr_build(&g.ai2, n2, ac, ar, av2, ma); else if (directed) csr_build(&g.ai2, n, ac, ar, av2, ma); else g.ai2 = g.ao2;
 			free(av2);
