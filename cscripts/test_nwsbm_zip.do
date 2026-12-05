@@ -93,6 +93,9 @@ restore
 quietly nwsbm t, blocks(2) model(zipoisson) seed(3) restarts(30)
 di "tiny: J " %9.4f e(J) ", exact maximum marginal log likelihood " %9.4f `ex' ", gap " %7.4f (`ex' - e(J))
 if e(J) > `ex' + 1e-6 | `ex' - e(J) > 2 local fail = `fail' + 1
+* post-estimation works after a zero-inflated fit
+quietly estat bootstrap, reps(10) restarts(1)
+estat fitted, generate(zzf) replace
 * errors
 capture nwsbm g, model(zipoisson) degreecorrected
 if _rc != 198 local fail = `fail' + 1
@@ -100,8 +103,6 @@ capture nwsbm g, model(zipoisson) icl(exact)
 if _rc != 198 local fail = `fail' + 1
 sbmt_mknetv gm, ref(ex_ga_u) n(100) dir(0)
 capture nwsbm gm, model(zipoisson) blocks(2)
-if _rc != 198 local fail = `fail' + 1
-capture estat bootstrap
 if _rc != 198 local fail = `fail' + 1
 if `fail' == 0 di as result "PASS zero-inflated Poisson block model"
 else {

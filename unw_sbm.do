@@ -878,7 +878,7 @@ real matrix SbmBoot(real scalar reps, real scalar directed, real scalar model, r
 		al = st_matrix("__sbmb_al")
 		pe = sbm_matchperm(p0, pm)
 		out[b, 1..(q * q + q)] = (vec(pm[pe, pe]')', al[pe])
-		if (cols(X) > 0) out[b, (q * q + q + 1)..(q * q + q + cols(X))] = st_matrix("__sbmb_beta")'
+		if (cols(X) > 0) out[b, (q * q + q + 1)..(q * q + q + cols(X))] = st_matrix("__sbmb_beta")
 		if (model >= 3) {
 			zb = st_matrix("__nwsbm_S2")
 			out[b, (q * q + q + cols(X) + 1)..(q * q + q + cols(X) + q * q)] = vec(zb[pe, pe]')'

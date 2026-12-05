@@ -52,7 +52,7 @@ while `pos' <= `nfix' {
 * post-estimation after a multiplex fit
 estat icl
 capture estat fitted, generate(zz)
-if _rc != 198 local fail = `fail' + 1
+if _rc != 0 local fail = `fail' + 1
 capture estat blocks
 if _rc != 198 local fail = `fail' + 1
 * different node sets and mixed directedness are refused

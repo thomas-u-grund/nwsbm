@@ -69,7 +69,7 @@ if _rc != 198 local fail = `fail' + 1
 capture nwsbm w1 w2, fixedparam
 if _rc != 198 local fail = `fail' + 1
 capture estat fitted, generate(zz)
-if _rc != 198 local fail = `fail' + 1
+if _rc != 0 local fail = `fail' + 1
 if `fail' == 0 di as result "PASS dynamic agrees with R dynsbm"
 else {
 	di as error "FAIL: `fail' checks differ"
