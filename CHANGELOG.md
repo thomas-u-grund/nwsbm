@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- `estat gof, ppc` after degree-corrected, covariate, covariate-degree-corrected, zero-inflated and multiplex fits (memberships from the posterior, parameters at the estimates; `cscripts/test_nwsbm_ppc2.do`). No counterpart in R.
 - `model(zigaussian)` (zero-inflated Gaussian), two-mode `model(zipoisson)`/`model(zigaussian)`, and two-mode `degreecorrected` with covariates (Poisson; row and column weights). One block equals the independent ML/`glm` fit; planted blocks recovered; exact enumeration on 8 actors (`cscripts/test_nwsbm_zi2.do`). No counterpart in R.
 - `estat fitted`, `simulate`, `gof` and `bootstrap` after degree-corrected, covariate (also degree-corrected) and zero-inflated fits; `estat fitted`, `simulate`, `gof` after multiplex (per layer) and dynamic (per wave) fits (`cscripts/test_nwsbm_estat2.do`).
 - `degreecorrected` with covariates for `model(poisson)` on one-mode networks (actor weights estimated with the block rates and the coefficients). No counterpart in R; the one-block fit equals a Poisson `glm` with sender and receiver effects to 1e-7, and planted blocks are recovered (test `cscripts/test_nwsbm_dccov.do`, reference `dev/ref_dccov.R`).

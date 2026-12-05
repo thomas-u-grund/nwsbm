@@ -146,10 +146,6 @@ program _nwsbm_chk
 		di as error "estat `what' is available for one-mode networks"
 		exit 198
 	}
-	if "`what'" == "ppc" & (e(ncov) > 0 | "`e(degreecorrected)'" == "yes" | inlist("`e(model)'", "zipoisson", "zigaussian")) {
-		di as error "estat gof, ppc is available for fits without covariates, degree correction and zero inflation; use estat gof (simulation from the fitted model) or estat bootstrap"
-		exit 198
-	}
 	if e(ncov) > 0 {
 		capture mata: mata describe __nwsbm_xk
 		if _rc {
@@ -249,7 +245,7 @@ program _nwsbm_estat_gof, rclass
 	version 14
 	syntax [, NSIM(integer 100) SEED(integer -1) MAPmembers PPC]
 	if e(layers) < . | e(waves) < . {
-		_nwsbm_multi_gof, nsim(`nsim') seed(`seed') `mapmembers'
+		_nwsbm_multi_gof, nsim(`nsim') seed(`seed') `mapmembers' `ppc'
 		return add
 		exit
 	}
@@ -460,50 +456,12 @@ program _nwsbm_estat_ppc, rclass
 	}
 	tempname OBS SIM R
 	mata: st_matrix("`OBS'", SbmStats(__nwsbm_yo, `dir'))
-	mata: __nwsbm_sim = SbmPPC(__nwsbm_yo, `dir', `model', `bvar', `nsim')
+	local cx = ("`e(degreecorrected)'" == "yes" | e(ncov) > 0 | inlist("`e(model)'", "zipoisson", "zigaussian"))
+	if `cx' mata: __nwsbm_sim = SbmPPC2(__nwsbm_yo, `dir', `nsim')
+	else mata: __nwsbm_sim = SbmPPC(__nwsbm_yo, `dir', `model', `bvar', `nsim')
 	mata: st_matrix("`SIM'", __nwsbm_sim)
 	capture mata: mata drop __nwsbm_yo __nwsbm_sim
-	local names "mean_tie sd_outstrength sd_instrength max_outstrength max_instrength transitivity reciprocity chi2_discrepancy"
-	local labs `" "Mean tie value" "SD out-strength" "SD in-strength" "Max out-strength" "Max in-strength" "Transitivity" "Reciprocity" "Pearson discrepancy" "'
-	matrix `R' = J(8, 6, .)
-	di
-	di as text "Posterior predictive check: observed network against `nsim' replicates (memberships and parameters drawn from the posterior)"
-	di as text "{hline 20}{c TT}{hline 56}"
-	di as text %19s "Statistic" " {c |}" %10s "Observed" %10s "Rep. mean" %10s "Rep. SD" %10s "2.5%" %10s "97.5%" %10s "PPP"
-	di as text "{hline 20}{c +}{hline 56}"
-	forvalues j = 1/8 {
-		if `j' > 1 & `j' != 2 & `j' != 4 & `j' != 6 & `j' != 8 & !`dir' continue
-		if `j' == 7 & !`dir' continue
-		if `j' < 8 {
-			local ob = `OBS'[1, `j']
-			mata: __v = st_matrix("`SIM'")[., `j']
-			mata: __o = J(`nsim', 1, `ob')
-		}
-		else {
-			mata: __v = st_matrix("`SIM'")[., 9]
-			mata: __o = st_matrix("`SIM'")[., 8]
-		}
-		mata: __k = (__v :< .) :& (__o :< .); __v = select(__v, __k); __o = select(__o, __k)
-		mata: st_numscalar("__m", mean(__v)); st_numscalar("__s", sqrt(variance(__v)[1, 1])); st_numscalar("__ob", mean(__o))
-		mata: st_numscalar("__p", (1 + sum(__v :>= __o :- 1e-12)) / (rows(__v) + 1))
-		mata: __vs = sort(__v, 1); st_numscalar("__lo", __vs[max((1, ceil(0.025 * rows(__vs))))]); st_numscalar("__hi", __vs[min((rows(__vs), ceil(0.975 * rows(__vs))))])
-		if scalar(__ob) >= . continue
-		local lab : word `j' of `labs'
-		di as text %19s "`lab'" " {c |}" as result %10.4f scalar(__ob) %10.4f scalar(__m) %10.4f scalar(__s) %10.4f scalar(__lo) %10.4f scalar(__hi) %10.3f scalar(__p)
-		matrix `R'[`j', 1] = scalar(__ob)
-		matrix `R'[`j', 2] = scalar(__m)
-		matrix `R'[`j', 3] = scalar(__s)
-		matrix `R'[`j', 4] = scalar(__lo)
-		matrix `R'[`j', 5] = scalar(__hi)
-		matrix `R'[`j', 6] = scalar(__p)
-	}
-	di as text "{hline 20}{c BT}{hline 56}"
-	di as text "PPP: posterior predictive p-value, share of replicates with a statistic at least as large as the observed one (values near 0 or 1 signal misfit)."
-	di as text "Pearson discrepancy: sum of squared Pearson residuals given the drawn memberships and parameters, observed network against replicate."
-	capture mata: mata drop __v __vs __o __k
-	capture scalar drop __m __s __p __lo __hi __ob
-	matrix colnames `R' = observed repmean repsd lo95 hi95 ppp
-	matrix rownames `R' = `names'
+	_nwsbm_ppc_tab, obs(`OBS') sim(`SIM') nsim(`nsim') dir(`dir') res(`R') cx(`cx')
 	return matrix ppc = `R'
 	return scalar nsim = `nsim'
 end
@@ -584,7 +542,7 @@ end
 
 capture program drop _nwsbm_multi_gof
 program _nwsbm_multi_gof, rclass
-	syntax, NSIM(integer) SEED(integer) [MAPmembers]
+	syntax, NSIM(integer) SEED(integer) [MAPmembers PPC]
 	_nwsbm_multi_names
 	local multi = (e(layers) < .)
 	local dir = e(directed)
@@ -606,6 +564,15 @@ program _nwsbm_multi_gof, rclass
 			di as error "estat gof does not handle a network with missing ties"
 			exit 198
 		}
+	}
+	if "`ppc'" != "" {
+		if !`multi' {
+			di as error "estat gof, ppc after a dynamic fit is not available (the posterior memberships of every wave are not kept); use estat gof"
+			exit 198
+		}
+		_nwsbm_multi_ppc, nsim(`nsim')
+		return add
+		exit
 	}
 	forvalues l = 1/`L' {
 		capture mata: mata drop __nwsbm_sim`l'
@@ -668,4 +635,88 @@ program _nwsbm_gof_tab
 	capture scalar drop __m __s __p __lo __hi
 	matrix colnames `res' = observed simmean simsd lo95 hi95 pvalue
 	matrix rownames `res' = `names'
+end
+
+capture program drop _nwsbm_ppc_tab
+program _nwsbm_ppc_tab
+	syntax, OBS(name) SIM(name) NSIM(integer) DIR(integer) RES(name) CX(integer)
+	local names "mean_tie sd_outstrength sd_instrength max_outstrength max_instrength transitivity reciprocity chi2_discrepancy"
+	local labs `" "Mean tie value" "SD out-strength" "SD in-strength" "Max out-strength" "Max in-strength" "Transitivity" "Reciprocity" "Pearson discrepancy" "'
+	matrix `res' = J(8, 6, .)
+	di
+	di as text "Posterior predictive check: observed network against `nsim' replicates (memberships and parameters drawn from the posterior)"
+	di as text "{hline 20}{c TT}{hline 56}"
+	di as text %19s "Statistic" " {c |}" %10s "Observed" %10s "Rep. mean" %10s "Rep. SD" %10s "2.5%" %10s "97.5%" %10s "PPP"
+	di as text "{hline 20}{c +}{hline 56}"
+	forvalues j = 1/8 {
+		if `j' > 1 & `j' != 2 & `j' != 4 & `j' != 6 & `j' != 8 & !`dir' continue
+		if `j' == 7 & !`dir' continue
+		if `j' < 8 {
+			local ob = `obs'[1, `j']
+			mata: __v = st_matrix("`sim'")[., `j']
+			mata: __o = J(`nsim', 1, `ob')
+		}
+		else {
+			mata: __v = st_matrix("`sim'")[., 9]
+			mata: __o = st_matrix("`sim'")[., 8]
+		}
+		mata: __k = (__v :< .) :& (__o :< .); __v = select(__v, __k); __o = select(__o, __k)
+		mata: st_numscalar("__m", mean(__v)); st_numscalar("__s", sqrt(variance(__v)[1, 1])); st_numscalar("__ob", mean(__o))
+		mata: st_numscalar("__p", (1 + sum(__v :>= __o :- 1e-12)) / (rows(__v) + 1))
+		mata: __vs = sort(__v, 1); st_numscalar("__lo", __vs[max((1, ceil(0.025 * rows(__vs))))]); st_numscalar("__hi", __vs[min((rows(__vs), ceil(0.975 * rows(__vs))))])
+		if scalar(__ob) >= . continue
+		local lab : word `j' of `labs'
+		di as text %19s "`lab'" " {c |}" as result %10.4f scalar(__ob) %10.4f scalar(__m) %10.4f scalar(__s) %10.4f scalar(__lo) %10.4f scalar(__hi) %10.3f scalar(__p)
+		matrix `res'[`j', 1] = scalar(__ob)
+		matrix `res'[`j', 2] = scalar(__m)
+		matrix `res'[`j', 3] = scalar(__s)
+		matrix `res'[`j', 4] = scalar(__lo)
+		matrix `res'[`j', 5] = scalar(__hi)
+		matrix `res'[`j', 6] = scalar(__p)
+	}
+	di as text "{hline 20}{c BT}{hline 56}"
+	di as text "PPP: posterior predictive p-value, share of replicates with a statistic at least as large as the observed one (values near 0 or 1 signal misfit)."
+	if `cx' di as text "Memberships are drawn from the posterior; the parameters are held at their estimates (no conjugate posterior for this model)."
+	di as text "Pearson discrepancy: sum of squared Pearson residuals given the drawn memberships and parameters, observed network against replicate."
+	capture mata: mata drop __v __vs __o __k
+	capture scalar drop __m __s __p __lo __hi __ob
+	matrix colnames `res' = observed repmean repsd lo95 hi95 ppp
+	matrix rownames `res' = `names'
+end
+
+capture program drop _nwsbm_multi_ppc
+program _nwsbm_multi_ppc, rclass
+	syntax, NSIM(integer)
+	_nwsbm_multi_names
+	local dir = e(directed)
+	local fams "`e(layer_models)'"
+	local nets "`e(networks)'"
+	forvalues l = 1/`L' {
+		local net : word `l' of `nets'
+		_nwsyntax `net', max(1)
+		capture mata: mata drop __nwsbm_yl`l'
+		mata: __nwsbm_yl`l' = sbm_ymat(*(`netobj'->get_matrix()), `dir')
+		mata: __nwsbm_sim`l' = J(`nsim', 9, .)
+	}
+	forvalues s = 1/`nsim' {
+		mata: __nwsbm_z = SbmPostZ()
+		forvalues l = 1/`L' {
+			local f : word `l' of `fams'
+			local fam = cond("`f'" == "bernoulli", 0, cond("`f'" == "poisson", 1, 2))
+			mata: __nwsbm_sim`l'[`s', .] = SbmPPCl(__nwsbm_yl`l', `l', __nwsbm_z, `fam', `dir')
+		}
+	}
+	forvalues l = 1/`L' {
+		tempname OBS R`l'
+		mata: st_matrix("`OBS'", SbmStats(__nwsbm_yl`l', `dir'))
+		mata: st_matrix("__nwsbm_simm", __nwsbm_sim`l')
+		di
+		di as text "Layer `l' (`: word `l' of `nets''):"
+		_nwsbm_ppc_tab, obs(`OBS') sim(__nwsbm_simm) nsim(`nsim') dir(`dir') res(`R`l'') cx(1)
+		return matrix ppc`l' = `R`l''
+		capture mata: mata drop __nwsbm_yl`l' __nwsbm_sim`l'
+	}
+	capture matrix drop __nwsbm_simm
+	capture mata: mata drop __nwsbm_z
+	return scalar nsim = `nsim'
 end

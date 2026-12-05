@@ -73,8 +73,8 @@ foreach spec in "dcu 0 poisson dc_u_n150_Q3 150 3 dc" "dcd 1 poisson dc_d_n120_Q
 			mata: st_numscalar("__ok", all(st_matrix("SZ") :< .))
 			if scalar(__ok) == 0 local fail = `fail' + 1
 		}
-		capture estat gof, ppc
-		if "`kind'" != "" & _rc != 198 local fail = `fail' + 1
+		quietly estat gof, ppc nsim(20) seed(1)
+		if r(nsim) != 20 local fail = `fail' + 1
 	}
 }
 * ---- multiplex

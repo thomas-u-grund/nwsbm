@@ -47,6 +47,9 @@ capture mata: mata drop SbmDrawZ()
 capture mata: mata drop SbmMultiSim()
 capture mata: mata drop SbmDynZ()
 capture mata: mata drop SbmDynSim()
+capture mata: mata drop SbmPostZ()
+capture mata: mata drop SbmPPC2()
+capture mata: mata drop SbmPPCl()
 capture mata: mata drop SbmFitted_dyn()
 
 mata:
@@ -1379,6 +1382,113 @@ real matrix SbmFitted_dyn(real scalar t)
 	P = st_matrix("e(pi" + strofreal(t) + ")")[__nwsbm_zdyn[., t], __nwsbm_zdyn[., t]]
 	_diag(P, 0)
 	return(P)
+}
+
+// ---- posterior predictive check for fits with degree correction, covariates and/or zero inflation, and for multiplex layers:
+// memberships are drawn from the posterior membership probabilities, the parameters are held at their estimates (these models have no conjugate posterior)
+real colvector SbmPostZ()
+{
+	external real matrix __nwsbm_tau
+	real scalar n, q, i
+	real colvector z
+	real rowvector cs
+
+	n = rows(__nwsbm_tau)
+	q = cols(__nwsbm_tau)
+	z = J(n, 1, 1)
+	for (i = 1; i <= n; i++) {
+		cs = runningsum(__nwsbm_tau[i, .])
+		z[i] = 1
+		if (q > 1) z[i] = 1 + sum(runiform(1, 1) * cs[q] :> cs[1..(q - 1)])
+	}
+	return(z)
+}
+
+// one-mode fit (general): nrep replicates; columns: seven statistics, observed and replicated Pearson discrepancy
+real matrix SbmPPC2(real matrix y, real scalar directed, real scalar nrep)
+{
+	external real matrix __nwsbm_tau, __cx_pm, __cx_z0, __cx_s2
+	external real scalar __cx_model
+	real scalar n, q, r, a, b
+	real colvector z
+	real matrix out, mask, mc, zm, vv, yr, Mb, Ib, s2, mean_, v
+
+	n = rows(__nwsbm_tau)
+	q = cols(__nwsbm_tau)
+	out = J(nrep, 9, .)
+	mask = J(n, n, 1)
+	_diag(mask, 0)
+	for (r = 1; r <= nrep; r++) {
+		z = SbmPostZ()
+		mc = J(n, n, 0)
+		for (a = 1; a <= q; a++) {
+			for (b = 1; b <= q; b++) {
+				Ib = (z :== a) * (z :== b)'
+				mc = mc + SbmEntry(a, b) :* Ib
+			}
+		}
+		zm = __cx_z0[z, z]
+		s2 = __cx_s2[z, z]
+		if (__cx_model >= 3) mc = mc :/ (1 :- zm)
+		if (__cx_model == 0) {
+			vv = mc :* (1 :- mc)
+			yr = (runiform(n, n) :< mc)
+			mean_ = mc
+		}
+		else if (__cx_model == 1) {
+			vv = mc
+			yr = rpoisson(1, 1, mc)
+			mean_ = mc
+		}
+		else if (__cx_model == 2) {
+			vv = s2
+			yr = rnormal(1, 1, mc, sqrt(s2))
+			mean_ = mc
+		}
+		else if (__cx_model == 3) {
+			vv = (1 :- zm) :* mc :* (1 :+ zm :* mc)
+			yr = rpoisson(1, 1, mc) :* (runiform(n, n) :>= zm)
+			mean_ = (1 :- zm) :* mc
+		}
+		else {
+			vv = (1 :- zm) :* (s2 :+ zm :* mc:^2)
+			yr = rnormal(1, 1, mc, sqrt(s2)) :* (runiform(n, n) :>= zm)
+			mean_ = (1 :- zm) :* mc
+		}
+		_diag(yr, 0)
+		if (!directed) yr = uppertriangle(yr, 0) + uppertriangle(yr, 0)'
+		vv = vv :+ 1e-12
+		out[r, .] = (SbmStats(yr, directed), sum(((y :- mean_):^2 :/ vv) :* mask) / (directed ? 1 : 2), sum(((yr :- mean_):^2 :/ vv) :* mask) / (directed ? 1 : 2))
+	}
+	return(out)
+}
+
+// layer l of a multiplex fit given blocks z: replicate statistics and discrepancies (fam 0/1/2)
+real rowvector SbmPPCl(real matrix y, real scalar l, real colvector z, real scalar fam, real scalar dir)
+{
+	real scalar n
+	real matrix mu, yr, vv, mask
+
+	n = rows(z)
+	mu = st_matrix("e(pi" + strofreal(l) + ")")[z, z]
+	mask = J(n, n, 1)
+	_diag(mask, 0)
+	if (fam == 0) {
+		vv = mu :* (1 :- mu)
+		yr = (runiform(n, n) :< mu)
+	}
+	else if (fam == 1) {
+		vv = mu
+		yr = rpoisson(1, 1, mu)
+	}
+	else {
+		vv = J(n, n, st_matrix("e(sigma2)")[l])
+		yr = rnormal(1, 1, mu, sqrt(vv))
+	}
+	_diag(yr, 0)
+	if (!dir) yr = uppertriangle(yr, 0) + uppertriangle(yr, 0)'
+	vv = vv :+ 1e-12
+	return((SbmStats(yr, dir), sum(((y :- mu):^2 :/ vv) :* mask) / (dir ? 1 : 2), sum(((yr :- mu):^2 :/ vv) :* mask) / (dir ? 1 : 2)))
 }
 
 end
