@@ -18,13 +18,27 @@ program nwsbm, eclass
 	if "`sub'" == "" | substr(trim(`"`0'"'), 1, 1) == "," {
 		if "`e(cmd)'" != "nwsbm" error 301
 		syntax [, GENerate(string) replace]
-		if "`generate'" != "" _nwsbm_generate `generate', `replace'
-		if e(layers) < . & e(layers) > 0 _nwsbm_display_multi
+		if "`generate'" != "" & e(waves) < . _nwsbm_gendyn `generate', `replace'
+		else if "`generate'" != "" _nwsbm_generate `generate', `replace'
+		if e(waves) < . & e(waves) > 0 _nwsbm_display_dyn
+		else if e(layers) < . & e(layers) > 0 _nwsbm_display_multi
 		else _nwsbm_display
 		exit
 	}
 	syntax anything(name=netname) [, BLOCKs(numlist integer >=1 max=2) MAXBlocks(numlist integer >=0 max=2) MINBlocks(numlist integer >=1 max=2) ///
-		MODel(string) SELFloops DEGREEcorrected SIGma2(real -1) SEED(string) RESTarts(integer -999) THReads(integer 0) FAST GREEDY BLOCKVar ICL(string) COVariates(string) ABSDiff(string) SAMe(string) SIGNeddiff(string) ORDERblocks GENerate(string) replace noDISplay]
+		MODel(string) DYNamic FIXEDparam SELFloops DEGREEcorrected SIGma2(real -1) SEED(string) RESTarts(integer -999) THReads(integer 0) FAST GREEDY BLOCKVar ICL(string) COVariates(string) ABSDiff(string) SAMe(string) SIGNeddiff(string) ORDERblocks GENerate(string) replace noDISplay]
+	if "`dynamic'`fixedparam'" != "" {
+		if "`dynamic'" == "" {
+			di as error "fixedparam needs the option dynamic"
+			exit 198
+		}
+		if `: word count `netname'' < 2 | "`degreecorrected'`greedy'`blockvar'`covariates'`absdiff'`same'`signed'`fast'`selfloops'`orderblocks'" != "" | "`icl'" == "exact" | `sigma2' != -1 | ("`model'" != "" & "`model'" != "bernoulli") {
+			di as error "{p 0 0 2}dynamic needs two or more binary networks (the waves, in time order) and takes only blocks(), maxblocks(), minblocks(), fixedparam, seed(), restarts(), generate() and replace.{p_end}"
+			exit 198
+		}
+		_nwsbm_dynamic `netname', blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') seed(`seed') restarts(`restarts') generate(`generate') `replace' `fixedparam'
+		exit
+	}
 	if `: word count `netname'' > 1 {
 		if "`degreecorrected'`greedy'`blockvar'`covariates'`absdiff'`same'`signed'`fast'" != "" | "`icl'" == "exact" | `sigma2' != -1 {
 			di as error "{p 0 0 2}a multiplex fit (several networks) does not take degreecorrected, greedy, blockvar, covariates(), absdiff(), same(), signed, fast, sigma2() or icl(exact).{p_end}"
@@ -749,4 +763,169 @@ program _nwsbm_display_multi
 		di as text "Block parameters of layer `l':"
 		matrix list e(pi`l'), noheader format(%9.4f)
 	}
+end
+
+* dynamic block model: waves of one binary network on the same actors, actors move between blocks as a Markov chain
+capture program drop _nwsbm_dynamic
+program _nwsbm_dynamic, eclass
+	syntax anything(name=nets), [BLOCKs(string) MAXBlocks(string) MINBlocks(string) SEED(string) RESTarts(integer -999) GENerate(string) replace FIXEDparam]
+	_nwsbm_libcheck
+	set more off
+	local T : word count `nets'
+	if "`seed'" == "" local seed 0
+	local qmin = 2
+	local qmax = 4
+	if "`blocks'" != "" {
+		local qmin = real("`blocks'")
+		local qmax = `qmin'
+	}
+	else {
+		if "`maxblocks'" != "" local qmax = real("`maxblocks'")
+		if "`minblocks'" != "" local qmin = real("`minblocks'")
+	}
+	if `qmin' < 1 | `qmax' < `qmin' | `qmin' >= . | `qmax' >= . {
+		di as error "blocks() or maxblocks()/minblocks() must be positive integers"
+		exit 198
+	}
+	if `restarts' == -999 local restarts 25
+	local t 0
+	foreach net of local nets {
+		local ++t
+		_nwsyntax `net', max(1)
+		if "`is2mode'" == "true" {
+			di as error "a dynamic fit takes one-mode networks"
+			exit 198
+		}
+		if `t' == 1 {
+			local n0 = `nodes'
+			local dir0 "`directed'"
+			local first "`net'"
+		}
+		else if `nodes' != `n0' | "`directed'" != "`dir0'" {
+			di as error "all waves must have the same actors and be all directed or all undirected"
+			exit 198
+		}
+		capture mata: mata drop __nwsbm_l`t'
+		mata: __nwsbm_l`t' = sbm_ymat(*(`netobj'->get_matrix()), `=("`directed'" == "true")')
+	}
+	if `n0' < 3 {
+		di as error "the networks need at least 3 actors"
+		exit 198
+	}
+	local dirn = ("`dir0'" == "true")
+	local join ""
+	forvalues l = 1/`T' {
+		local join "`join'`=cond(`l' > 1, ", ", "")'__nwsbm_l`l'"
+	}
+	capture mata: mata drop __nwsbm_ycat
+	mata: __nwsbm_ycat = (`join')
+	forvalues l = 1/`T' {
+		capture mata: mata drop __nwsbm_l`l'
+	}
+	tempname TAB TR AL
+	capture noisily mata: (void) SbmDynFit(__nwsbm_ycat, `dirn', `T', `qmin', `qmax', `seed', `restarts', `=("`fixedparam'" != "")', "`TAB'", "`TR'", "`AL'", "__nwsbm_beta")
+	local __rc = _rc
+	capture mata: mata drop __nwsbm_ycat
+	if `__rc' exit `__rc'
+	local row 1
+	forvalues r = 1/`=rowsof(`TAB')' {
+		if `TAB'[`r', 2] > `TAB'[`row', 2] + 1e-9 * abs(`TAB'[`row', 2]) local row `r'
+	}
+	local Qsel = `TAB'[`row', 1]
+	local bn ""
+	forvalues k = 1/`Qsel' {
+		local bn `bn' b`k'
+	}
+	forvalues t = 1/`T' {
+		tempname B`t'
+		matrix `B`t'' = __nwsbm_beta`t'
+		capture matrix drop __nwsbm_beta`t'
+		matrix rownames `B`t'' = `bn'
+		matrix colnames `B`t'' = `bn'
+	}
+	matrix rownames `TR' = `bn'
+	matrix colnames `TR' = `bn'
+	matrix colnames `AL' = `bn'
+	matrix colnames `TAB' = Q ICL loglik J iter
+	ereturn clear
+	ereturn scalar N = `n0'
+	ereturn scalar Q = `Qsel'
+	ereturn scalar ICL = `TAB'[`row', 2]
+	ereturn scalar ll = `TAB'[`row', 3]
+	ereturn scalar waves = `T'
+	ereturn scalar directed = `dirn'
+	ereturn scalar fixedparam = ("`fixedparam'" != "")
+	ereturn scalar seed = `seed'
+	ereturn scalar restarts = `restarts'
+	ereturn local cmd "nwsbm"
+	ereturn local estat_cmd "nwsbm_estat"
+	ereturn local model "dynamic"
+	ereturn local network "`first'"
+	ereturn local networks "`nets'"
+	ereturn local icltype "dynsbm"
+	ereturn local membership = cond(`dirn', "SBM", "SBM_sym")
+	forvalues t = 1/`T' {
+		ereturn matrix pi`t' = `B`t''
+	}
+	ereturn matrix trans = `TR'
+	ereturn matrix alpha = `AL'
+	ereturn matrix ICLtable = `TAB'
+	if "`generate'" != "" _nwsbm_gendyn `generate', `replace'
+	_nwsbm_display_dyn
+end
+
+capture program drop _nwsbm_gendyn
+program _nwsbm_gendyn
+	syntax name(name=stub), [replace]
+	local n = e(N)
+	local T = e(waves)
+	forvalues t = 1/`T' {
+		capture confirm variable `stub'`t', exact
+		if !_rc & "`replace'" == "" {
+			di as error "variable {bf:`stub'`t'} already exists; specify {bf:replace}"
+			exit 110
+		}
+	}
+	if _N > 0 _nwrowalign `e(network)'
+	forvalues t = 1/`T' {
+		capture drop `stub'`t'
+	}
+	qui if _N < `n' {
+		set obs `n'
+	}
+	forvalues t = 1/`T' {
+		qui gen double `stub'`t' = .
+		label var `stub'`t' "nwsbm dynamic block (MAP), wave `t'"
+	}
+	mata: st_store((1::`n'), st_varindex(("`stub'" :+ strofreal(1..`T'))), __nwsbm_zdyn)
+end
+
+capture program drop _nwsbm_display_dyn
+program _nwsbm_display_dyn
+	di
+	di as text "Dynamic stochastic block model, " as result e(waves) as text " waves (" as result "`e(networks)'" as text "), " as result cond(e(directed), "directed", "undirected") as text cond(e(fixedparam), ", constant connectivity", "")
+	di as text _col(60) "Actors" _col(70) "= " as result %9.0g e(N)
+	di as text _col(60) "Blocks" _col(70) "= " as result %9.0g e(Q)
+	di as text _col(60) "ICL" _col(70) "= " as result %9.2f e(ICL)
+	di as text _col(52) "Log likelihood" _col(70) "= " as result %9.2f e(ll)
+	tempname T
+	matrix `T' = e(ICLtable)
+	if rowsof(`T') > 1 {
+		di
+		di as text "{hline 13}{c TT}{hline 36}"
+		di as text %12s "Blocks" " {c |}" %12s "ICL" %12s "log lik." %12s "iterations"
+		di as text "{hline 13}{c +}{hline 36}"
+		forvalues r = 1/`=rowsof(`T')' {
+			local mark = cond(`T'[`r', 1] == e(Q), "*", " ")
+			di as text %11s "`=`T'[`r', 1]'`mark'" " {c |}" as result %12.2f `T'[`r', 2] %12.2f `T'[`r', 3] %12.0f `T'[`r', 5]
+		}
+		di as text "{hline 13}{c BT}{hline 36}"
+		di as text "* selected by the largest ICL"
+	}
+	di
+	di as text "Transition probabilities between blocks (rows: block at t, columns: block at t+1):"
+	matrix list e(trans), noheader format(%9.4f)
+	di
+	di as text "Block parameters (probability of a tie), wave 1:"
+	matrix list e(pi1), noheader format(%9.4f)
 end

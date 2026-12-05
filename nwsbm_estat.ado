@@ -138,8 +138,8 @@ end
 capture program drop _nwsbm_chk
 program _nwsbm_chk
 	args what
-	if e(layers) < . {
-		di as error "estat `what' is not available after a multiplex fit"
+	if e(layers) < . | e(waves) < . {
+		di as error "estat `what' is not available after a multiplex or dynamic fit"
 		exit 198
 	}
 	if "`e(membership)'" == "LBM" {

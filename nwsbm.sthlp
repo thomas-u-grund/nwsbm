@@ -101,6 +101,17 @@ Several one-mode networks on the same actors (all directed or all undirected) ar
 The layers share the blocks of the actors and are independent given the blocks; every layer has its own block parameter matrix (and, for the Gaussian family, its own variance). {opt model()} gives one family for all layers or one family per layer (for example {cmd:model(bernoulli poisson)}). The fit follows R {cmd:sbm} ({cmd:estimateMultiplexSBM} with independent layers): variational EM, ICL = PL - 1/2 [sum over layers of (parameters x log of the number of observed pairs) + (Q - 1) log n], Q chosen by the largest ICL. {cmd:e(pi1)}, {cmd:e(pi2)}, ... are the block parameters of the layers, {cmd:e(sigma2)} the variances (0 for other families), {cmd:e(layers)} the number of layers; {cmd:estat icl} and {opt generate()} work, the other {cmd:estat} commands and {cmd:nwsbmplot} do not. As in {cmd:sbm}, the Poisson constant (sum of log y!) is not part of the multiplex log likelihood. Self-loops are ignored as in the one-layer fit; {opt selfloops} counts the diagonal as observed zeros, as {cmd:sbm} does, which makes the ICL equal to the one of {cmd:sbm}. Not available: {opt degreecorrected}, {opt greedy}, {opt blockvar}, covariates, {opt sigma2()}, {cmd:icl(exact)}, missing ties in a layer are treated as no tie in the starts but are skipped in the likelihood.
 
 
+{title:Dynamic networks}
+
+{pstd}
+Waves of one binary network on the same actors, given in time order, are fitted as a dynamic block model with {opt dynamic}:
+
+{phang2}{cmd:nwsbm} {it:wave1 wave2} [{it:wave3} ...]{cmd:, dynamic} [{opt blocks(#)} {opt maxblocks(#)} {opt minblocks(#)} {opt fixedparam} {opt seed(#)} {opt rest:arts(#)} {opt gen:erate(stub)} {opt replace}]
+
+{pstd}
+Every actor follows a Markov chain over the blocks (transition matrix {cmd:e(trans)}, start distribution {cmd:e(alpha)}); the probability of a tie between two actors depends on their blocks at that time ({cmd:e(pi1)}, {cmd:e(pi2)}, ... for the waves; the same matrix in all waves with {opt fixedparam}). The fit follows R {cmd:dynsbm} (variational EM of Matias and Miele; ICL as in {cmd:select.dynsbm}), the number of blocks (default 2 to 4) is the one with the largest ICL. {opt generate(stub)} stores the most probable block of every actor in every wave as {it:stub1}, {it:stub2}, .... The default for {opt restarts()} is 25. Missing ties count as no tie. The other {cmd:estat} commands, {cmd:nwsbmplot} and the options for the one-network fit are not available after a dynamic fit.
+
+
 {title:Postestimation}
 
 {p 8 16 2}{cmd:estat icl}{p_end}

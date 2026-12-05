@@ -36,6 +36,7 @@ capture mata: mata drop SbmStats()
 capture mata: mata drop SbmBoot()
 capture mata: mata drop SbmMultiFit()
 capture mata: mata drop sbm_matchperm()
+capture mata: mata drop SbmDynFit()
 
 mata:
 mata set matastrict off
@@ -923,6 +924,55 @@ real scalar SbmMultiFit(real matrix ycat, real scalar directed, real scalar loop
 	st_matrix(pre + "s2", s2v)
 	st_matrix(alphaname, alv)
 	st_matrix(sizename, hs)
+	return(qq)
+}
+
+real scalar SbmDynFit(real matrix ycat, real scalar directed, real scalar T, real scalar qmin, real scalar qmax, real scalar seed, real scalar restarts, real scalar fixedp,
+	string scalar tabname, string scalar transname, string scalar alphaname, string scalar betapre)
+{
+	class SbmNat scalar nat
+	external real matrix __nwsbm_zdyn
+	real scalar n, t, q, tot, off, best, k, mx, qq
+	real colvector blob, out
+	real matrix tab, zz, tr
+	real rowvector alv
+
+	n = rows(ycat)
+	blob = (SBM_PROTOCOL_NEEDED() \ n \ directed \ T \ qmin \ qmax \ seed \ restarts \ fixedp)
+	for (t = 1; t <= T; t++) blob = blob \ vec(ycat[., ((t - 1) * n + 1)..(t * n)]')
+	tot = 0
+	for (q = qmin; q <= qmax; q++) tot = tot + 5 + q * q + q + T * q * q + T * n
+	nat.open()
+	out = nat.runraw(blob, tot, 30)
+	nat.close()
+	tab = J(qmax - qmin + 1, 5, .)
+	off = 0
+	best = .
+	mx = -1e300
+	for (q = qmin; q <= qmax; q++) {
+		k = q - qmin + 1
+		tab[k, .] = (q, out[off + 1], out[off + 2], out[off + 3], out[off + 5])
+		if (out[off + 1] > mx + 1e-9 * abs(mx)) {
+			mx = out[off + 1]
+			best = k
+		}
+		off = off + 5
+		if (k == best) tr = colshape(out[(off + 1)::(off + q * q)], q)
+		off = off + q * q
+		if (k == best) alv = out[(off + 1)::(off + q)]'
+		off = off + q
+		if (k == best) {
+			for (t = 1; t <= T; t++) st_matrix(betapre + strofreal(t), colshape(out[(off + (t - 1) * q * q + 1)::(off + t * q * q)], q))
+		}
+		off = off + T * q * q
+		if (k == best) zz = colshape(out[(off + 1)::(off + T * n)], n)'
+		off = off + T * n
+	}
+	qq = tab[best, 1]
+	__nwsbm_zdyn = zz
+	st_matrix(tabname, tab)
+	st_matrix(transname, tr)
+	st_matrix(alphaname, alv)
 	return(qq)
 }
 
