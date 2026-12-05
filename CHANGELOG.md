@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- `icl(exact)` for the Gaussian model with dyadic covariates (one-mode, common variance): closed-form integral over block means, coefficients and variance; verified against an independent marginal-likelihood computation to 1e-8 (test `cscripts/test_nwsbm_exactgcov.do`, reference `dev/ref_exact_gcov.R`). No counterpart in R.
 - `estat bootstrap` after a fit with covariates: parametric bootstrap standard errors of the coefficients (test `cscripts/test_nwsbm_bootcov.do`). No counterpart in R `sbm`.
 - `estat gof, ppc`: full posterior predictive check (memberships and block parameters drawn from the posterior, replicated networks, seven statistics plus a Pearson discrepancy, posterior predictive p-values; test `cscripts/test_nwsbm_ppc.do`). No counterpart in R `sbm`.
 - Dynamic block model: `nwsbm wave1 wave2 ..., dynamic [fixedparam]` fits a Markov chain of block memberships over waves of a binary network (directed or undirected), as R `dynsbm`; `generate(stub)` stores the block of every actor per wave. Equal to `select.dynsbm`: same Q, ICL to 7 digits at the selected Q, ARI 1 in every wave on two fixtures, and the same ICL with `fixedparam` (test `cscripts/test_nwsbm_dynamic.do`, reference `dev/ref_dynsbm.R`). Needs the rebuilt plugin (code 30).

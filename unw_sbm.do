@@ -333,7 +333,7 @@ real scalar SbmFit(real matrix y, real scalar directed, real scalar model, real 
 		k = out[off + 7]
 		l = out[off + 8]
 		if (exact & out[off + 9] < -1e299) {
-			errprintf("icl(exact) is available for the Bernoulli model and the degree-corrected Poisson model of one-mode networks and for the degree-corrected Poisson model of two-mode networks, all without missing ties\n")
+			errprintf("icl(exact) is available for the Bernoulli, Poisson and Gaussian models of one-mode networks without covariates (Poisson and Gaussian without missing ties), for the Gaussian model with covariates, for the degree-corrected Poisson model of one-mode and two-mode networks, all without missing ties\n")
 			exit(198)
 		}
 		if (kind & exact) tab[i, .] = (k, l, out[off + 9], out[off + 2], out[off + 3], out[off + 4], out[off + 5], out[off + 1])

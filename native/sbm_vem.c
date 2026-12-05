@@ -1290,11 +1290,102 @@ static double exact_icl_valued(const Net *g, const Fit *f) {
 	}
 }
 
+
+/* Exact ICL of the hard partition for the Gaussian model with dyadic covariates, one common variance (one-mode): the model y_ij = m_{z_i z_j} + x_ij' beta + e, e ~ N(0, s2),
+   with the conjugate prior m_c | s2 ~ N(m0, s2 / 1) (m0 = overall mean of the ties, as the plain model), beta_k | s2 ~ N(0, s2 * r_k) with r_k = mean of x_k^2 over the
+   observed cells (so that beta_k * rms(x_k) has the prior scale of a block mean), s2 ~ inverse-gamma(2, v), v the sample variance of the ties; Dirichlet(1) on the proportions.
+   The integral over (m, beta, s2) is the closed normal-inverse-gamma marginal likelihood of the linear model with the block-cell indicators and the covariates as regressors.
+   No R package has this criterion; the value is checked against an independent computation. */
+static int chol_logdet(int d, double *A, double *ld) {      /* A (d x d, destroyed): Cholesky in place; ld = log det */
+	int i, j, k; double s = 0;
+	for (j = 0; j < d; j++) {
+		double v = A[j * d + j];
+		for (k = 0; k < j; k++) v -= A[j * d + k] * A[j * d + k];
+		if (!(v > 0)) return 0;
+		A[j * d + j] = sqrt(v); s += log(v);
+		for (i = j + 1; i < d; i++) { double w = A[i * d + j]; for (k = 0; k < j; k++) w -= A[i * d + k] * A[j * d + k]; A[i * d + j] = w / A[j * d + j]; }
+	}
+	*ld = s; return 1;
+}
+static double exact_icl_gcov(const Net *g, const Fit *f) {
+	int n = g->n, Q = f->Q, p = g->p, i, j, k, l, a, b, K = 0, *lab, *map, d, ok;
+	double *cnt, *cell, *A, *Lam0, *rhs, *sol, *Ac, sy = 0, syy = 0, ncell = 0, m0 = g->ybar, v, b0, a0 = 2.0, ldn, ld0 = 0, mu0Lmu0 = 0, bn, icl, nobs = 0;
+	int *cid;
+	lab = malloc(sizeof(int) * n); map = malloc(sizeof(int) * Q);
+	hard_labels(f->tau, n, Q, lab);
+	cnt = calloc(Q, sizeof(double));
+	for (i = 0; i < n; i++) cnt[lab[i]] += 1;
+	for (k = 0; k < Q; k++) map[k] = cnt[k] > 0 ? K++ : -1;
+	free(cnt);
+	cnt = calloc(K, sizeof(double));
+	for (i = 0; i < n; i++) cnt[map[lab[i]]] += 1;
+	d = K * K + p; cid = malloc(sizeof(int) * (size_t)K * K);
+	cell = calloc((size_t)K * K, sizeof(double));   /* number of observed ties per block cell */
+	/* cells used: ordered pairs (a, b) directed; a <= b undirected */
+	for (a = 0; a < K; a++) for (b = 0; b < K; b++) cid[a * K + b] = (g->directed || a <= b) ? a * K + b : b * K + a;
+	{
+		double *R = calloc((size_t)d * d, sizeof(double)), *dy = calloc(d, sizeof(double)), *xs2 = calloc(p, sizeof(double));
+		for (i = 0; i < n; i++) for (j = 0; j < n; j++) {
+			long ix = (long)i * n + j; int c;
+			if (i == j || (!g->directed && j < i) || g->Mf[ix] == 0) continue;
+			c = cid[map[lab[i]] * K + map[lab[j]]];
+			{
+				double y = g->Y[ix]; cell[c] += 1; ncell += 1; sy += y; syy += y * y; dy[c] += y;
+				for (k = 0; k < p; k++) { double x = g->X[k][ix]; R[c * d + K * K + k] += x; R[(K * K + k) * d + c] += x; dy[K * K + k] += x * y; xs2[k] += x * x; for (l = 0; l < p; l++) R[(K * K + k) * d + K * K + l] += x * g->X[l][ix]; }
+			}
+		}
+		nobs = ncell;
+		(void)sy;
+		v = g->sumy2 / g->nobs - g->ybar * g->ybar; if (!(v > 1e-12)) v = 1e-12; b0 = v;
+		/* keep only the non-empty cells: map the cell ids to compact indices */
+		{
+			int *ci = malloc(sizeof(int) * (size_t)K * K), dd = 0;
+			for (a = 0; a < K * K; a++) { ci[a] = cell[a] > 0 ? dd++ : -1; }
+			d = dd + p;
+			A = calloc((size_t)d * d, sizeof(double)); Lam0 = calloc((size_t)d, sizeof(double)); rhs = calloc(d, sizeof(double)); sol = calloc(d, sizeof(double)); Ac = calloc((size_t)d * d, sizeof(double));
+			for (a = 0; a < K * K; a++) if (ci[a] >= 0) {
+				int ca = ci[a];
+				A[ca * d + ca] += cell[a] + 1.0; Lam0[ca] = 1.0; rhs[ca] = m0 + dy[a]; mu0Lmu0 += m0 * m0;
+				for (k = 0; k < p; k++) { A[ca * d + dd + k] += R[a * (K * K + p) + K * K + k]; A[(dd + k) * d + ca] += R[a * (K * K + p) + K * K + k]; }
+			}
+			for (k = 0; k < p; k++) {
+				double r = xs2[k] / ncell; if (!(r > 1e-12)) r = 1e-12;
+				Lam0[dd + k] = r; rhs[dd + k] = dy[K * K + k];
+				for (l = 0; l < p; l++) A[(dd + k) * d + dd + l] += R[(K * K + k) * (K * K + p) + K * K + l];
+				A[(dd + k) * d + dd + k] += r;
+			}
+			free(ci);
+		}
+		for (i = 0; i < d; i++) { if (Lam0[i] > 0) ld0 += log(Lam0[i]); }
+		memcpy(Ac, A, sizeof(double) * (size_t)d * d);
+		ok = chol_logdet(d, Ac, &ldn);
+		if (ok) {
+			double *tmp = malloc(sizeof(double) * d), q2 = 0;
+			memcpy(tmp, A, 0);
+			{ double *A2 = malloc(sizeof(double) * (size_t)d * d), *b2 = malloc(sizeof(double) * d); memcpy(A2, A, sizeof(double) * (size_t)d * d); memcpy(b2, rhs, sizeof(double) * d); ok = solve_lin(d, A2, b2, sol); free(A2); free(b2); }
+			for (i = 0; i < d; i++) q2 += rhs[i] * sol[i];
+			bn = b0 + 0.5 * (syy + mu0Lmu0 - q2);
+			icl = -0.5 * ncell * log(2 * M_PI) + 0.5 * ld0 - 0.5 * ldn + a0 * log(b0) - lgamma(a0) + lgamma(a0 + 0.5 * ncell) - (a0 + 0.5 * ncell) * log(bn);
+			free(tmp);
+		} else icl = NAN;
+		free(R); free(dy); free(xs2); free(A); free(Lam0); free(rhs); free(sol); free(Ac);
+	}
+	(void)nobs;
+	if (ok && icl == icl) {
+		icl += lgamma((double)K);
+		for (k = 0; k < K; k++) icl += lgamma(cnt[k] + 1);
+		icl -= lgamma((double)n + K);
+	}
+	free(lab); free(map); free(cnt); free(cell); free(cid);
+	return ok ? icl : NAN;
+}
+
 static double exact_icl(const Net *g, const Fit *f) {
 	int n = g->n, Q = f->Q, i, k, l, K = 0, *lab, *map;
 	long e;
 	double *X, *cnt, *din, *dout, s = 0, icl = 0;
 	if (g->kind) return (g->dc && g->model == 1 && !g->nmiss && !g->p) ? exact_icl_dclbm(g, f) : NAN;
+	if (g->p && !g->dc && g->model == 2 && !g->bvar && g->sigma2fix <= 0) return exact_icl_gcov(g, f);
 	if (!g->nmiss && !g->p && !g->dc && ((g->model == 1) || (g->model == 2 && !g->bvar && g->sigma2fix <= 0))) return exact_icl_valued(g, f);
 	if (g->nmiss || g->p || !((g->model == 0 && !g->dc) || (g->model == 1 && g->dc))) return NAN;
 	lab = malloc(sizeof(int) * n); map = malloc(sizeof(int) * Q);

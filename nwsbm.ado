@@ -110,8 +110,8 @@ program nwsbm, eclass
 		di as error "blockvar cannot be combined with covariates"
 		error 198
 	}
-	if `__anycov' & `__exact' {
-		di as error "icl(exact) is not available with covariates"
+	if `__anycov' & `__exact' & ("`model'" != "gaussian" | "`degreecorrected'" != "") {
+		di as error "icl(exact) with covariates is available for the Gaussian model of one-mode networks (one common variance)"
 		error 198
 	}
 	if `restarts' != -999 & (`restarts' < 0 | `restarts' > 1000) {
