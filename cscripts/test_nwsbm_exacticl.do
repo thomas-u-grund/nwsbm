@@ -47,9 +47,9 @@ forvalues f = 1(4)`nfix' {
 	else local fail = `fail' + 1
 }
 * errors
-capture nwsbm g, model(gaussian) icl(exact)
+capture nwsbm g, model(gaussian) blockvar icl(exact)
 if _rc != 198 {
-	di as error "icl(exact) with the Gaussian model must fail with r(198)"
+	di as error "icl(exact) with the Gaussian model and blockvar must fail with r(198)"
 	local fail = `fail' + 1
 }
 if `fail' == 0 di as result "PASS all exact-ICL fixtures agree with greed"

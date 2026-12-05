@@ -33,10 +33,10 @@ capture nwsbm g, model(poisson) blocks(2) sigma2(1)
 sbmt_expect `=_rc' 198 "sigma2() needs the Gaussian model"
 capture nwsbm g, model(gaussian) blocks(2) sigma2(-3)
 sbmt_expect `=_rc' 198 "negative sigma2()"
-capture nwsbm g, model(gaussian) blocks(2) icl(exact)
-sbmt_expect `=_rc' 198 "icl(exact) with the Gaussian model"
-capture nwsbm g, model(poisson) blocks(2) icl(exact)
-sbmt_expect `=_rc' 198 "icl(exact) with the plain Poisson model"
+capture nwsbm g, model(gaussian) blocks(2) blockvar icl(exact)
+sbmt_expect `=_rc' 198 "icl(exact) with the Gaussian model and blockvar"
+capture nwsbm g, model(poisson) blocks(2) icl(exact) blockvar
+sbmt_expect `=_rc' 198 "icl(exact) with Poisson and blockvar"
 capture nwsbm g, blocks(2) icl(foo)
 sbmt_expect `=_rc' 198 "unknown icl()"
 capture nwsbm g, blocks(2) threads(300)
