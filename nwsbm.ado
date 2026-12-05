@@ -191,7 +191,7 @@ program nwsbm, eclass
 	}
 	* dyadic covariates
 	local __p = 0
-	capture mata: mata drop __nwsbm_x
+	capture mata: mata drop __nwsbm_x __nwsbm_xk
 	mata: __nwsbm_x = J(0, 0, .)
 	if `__anycov' {
 		capture noisily _nwsbm_collect, covariates(`covariates') absdiff(`absdiff') same(`same') signeddiff(`signeddiff') kind(`__kind') dir(`__dir') nodes(`nodes')
@@ -273,6 +273,7 @@ program nwsbm, eclass
 	capture noisily mata: (void) SbmFit(__nwsbm_y, `__dir', `__model', `__kind', `__dc', `qmin', `qmax', `q2min', `q2max', `__seed', `restarts', `sigma2', `threads', `__fast', `__exact', `__ord', `__bvar', __nwsbm_x, "`TAB'", "`PI'", "`AL'", "`BS'", "`AL2'", "`BS2'", "`BETA'")
 	local __rc = _rc
 	mata: st_local("__nmiss", strofreal(sum(__nwsbm_y :>= .) / (1 + (!`__dir' & !`__kind'))))
+	if `__rc' == 0 & `__p' > 0 & !`__kind' mata: __nwsbm_xk = __nwsbm_x
 	capture mata: mata drop __nwsbm_y __nwsbm_x
 	if `__rc' exit `__rc'
 	local __q = scalar(__nwsbm_Q)

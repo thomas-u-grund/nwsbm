@@ -146,9 +146,16 @@ program _nwsbm_chk
 		di as error "estat `what' is available for one-mode networks"
 		exit 198
 	}
-	if e(ncov) > 0 {
+	if e(ncov) > 0 & "`what'" != "bootstrap" {
 		di as error "estat `what' is not available after a fit with covariates"
 		exit 198
+	}
+	if e(ncov) > 0 {
+		capture mata: mata describe __nwsbm_xk
+		if _rc {
+			di as error "the covariates of the fit are no longer available; refit before estat `what'"
+			exit 498
+		}
 	}
 	if "`e(degreecorrected)'" == "yes" {
 		di as error "estat `what' is not available after a degree-corrected fit"
@@ -315,7 +322,9 @@ program _nwsbm_estat_boot, rclass
 	local bvar = ("`e(blockvar)'" == "yes")
 	local um = ("`mapmembers'" != "")
 	capture mata: mata drop __nwsbm_bt
-	mata: __nwsbm_bt = SbmBoot(`reps', `dir', `model', `bvar', `um', `seed', `restarts')
+	local npc = e(ncov)
+	if `npc' > 0 mata: __nwsbm_bt = SbmBoot(`reps', `dir', `model', `bvar', `um', `seed', `restarts', __nwsbm_xk)
+	else mata: __nwsbm_bt = SbmBoot(`reps', `dir', `model', `bvar', `um', `seed', `restarts', J(0, 0, .))
 	tempname PI AL SEP SEA LOP HIP
 	matrix `PI' = e(pi)
 	matrix `AL' = e(alpha)
@@ -350,6 +359,28 @@ program _nwsbm_estat_boot, rclass
 		di as text %13s "alpha[`a']" " {c |}" as result %11.4f `AL'[1, `a'] %11.4f `SEA'[1, `a']
 	}
 	di as text "{hline 14}{c BT}{hline 44}"
+	if `npc' > 0 {
+		tempname BB SBB
+		matrix `BB' = e(beta)
+		matrix `SBB' = `BB'
+		local cn : colnames `BB'
+		di
+		di as text "Covariate coefficients"
+		di as text "{hline 14}{c TT}{hline 56}"
+		di as text %13s "" " {c |}" %11s "Coef." %11s "Boot. SE" %11s "Cond. SE" %11s "[`level'% lower" %11s "upper]"
+		di as text "{hline 14}{c +}{hline 56}"
+		local j 0
+		foreach c of local cn {
+			local ++j
+			local col = `q' * `q' + `q' + `j'
+			mata: st_numscalar("__bs", sqrt(variance(__nwsbm_bt[., `col'])[1, 1])); __v = sort(__nwsbm_bt[., `col'], 1); st_numscalar("__bl", __v[max((1, ceil(`lo' * `reps')))]); st_numscalar("__bh", __v[min((`reps', ceil((1 - `lo') * `reps')))])
+			matrix `SBB'[1, `j'] = scalar(__bs)
+			di as text %13s abbrev("`c'", 13) " {c |}" as result %11.5f `BB'[1, `j'] %11.5f scalar(__bs) %11.5f e(se_beta)[1, `j'] %11.5f scalar(__bl) %11.5f scalar(__bh)
+		}
+		di as text "{hline 14}{c BT}{hline 56}"
+		di as text "Boot. SE: parametric bootstrap with the memberships redrawn and the blocks refitted; Cond. SE: standard error given the estimated blocks (as in the fit)."
+		return matrix se_beta = `SBB'
+	}
 	di as text "The standard errors include the uncertainty about the memberships; the percentile limits are those of the replicates."
 	capture mata: mata drop __nwsbm_bt __v
 	capture scalar drop __bm __bs __bl __bh

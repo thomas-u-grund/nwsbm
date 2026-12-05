@@ -38,6 +38,7 @@ capture mata: mata drop SbmMultiFit()
 capture mata: mata drop sbm_matchperm()
 capture mata: mata drop SbmDynFit()
 capture mata: mata drop SbmPPC()
+capture mata: mata drop SbmSimulateCov()
 
 mata:
 mata set matastrict off
@@ -845,7 +846,7 @@ real rowvector sbm_matchperm(real matrix p0, real matrix pm)
 // parametric bootstrap of the block parameters: reps networks are drawn from the fitted model (SbmSimulate), the model with the same number of blocks
 // is fitted to each (memberships estimated afresh, so the uncertainty of the memberships is part of the variation), and the blocks are matched to the
 // original ones. Returns reps rows: vec of pi (row-major, Q*Q), then alpha (Q). The memberships of the original fit are restored at the end.
-real matrix SbmBoot(real scalar reps, real scalar directed, real scalar model, real scalar bvar, real scalar usemap, real scalar seed, real scalar restarts)
+real matrix SbmBoot(real scalar reps, real scalar directed, real scalar model, real scalar bvar, real scalar usemap, real scalar seed, real scalar restarts, real matrix X)
 {
 	external real matrix __nwsbm_tau, __nwsbm_tau2
 	real matrix tau0, p0, pm, y, out, tau20
@@ -856,15 +857,17 @@ real matrix SbmBoot(real scalar reps, real scalar directed, real scalar model, r
 	tau20 = __nwsbm_tau2
 	q = cols(tau0)
 	p0 = st_matrix("e(pi)")
-	out = J(reps, q * q + q, .)
+	out = J(reps, q * q + q + cols(X), .)
 	for (b = 1; b <= reps; b++) {
 		__nwsbm_tau = tau0
-		y = SbmSimulate(directed, model, usemap, bvar)
-		(void) SbmFit(y, directed, model, 0, 0, q, q, 0, 0, seed + b, restarts, 0, 1, 0, 0, 0, bvar, J(0, 0, .), "__sbmb_tab", "__sbmb_pi", "__sbmb_al", "__sbmb_bs", "__sbmb_al2", "__sbmb_bs2", "__sbmb_beta")
+		if (cols(X) > 0) y = SbmSimulateCov(directed, model, usemap, X)
+		else y = SbmSimulate(directed, model, usemap, bvar)
+		(void) SbmFit(y, directed, model, 0, 0, q, q, 0, 0, seed + b, restarts, 0, 1, 0, 0, 0, bvar, X, "__sbmb_tab", "__sbmb_pi", "__sbmb_al", "__sbmb_bs", "__sbmb_al2", "__sbmb_bs2", "__sbmb_beta")
 		pm = st_matrix("__sbmb_pi")
 		al = st_matrix("__sbmb_al")
 		pe = sbm_matchperm(p0, pm)
-		out[b, .] = (vec(pm[pe, pe]')', al[pe])
+		if (cols(X) > 0) out[b, .] = (vec(pm[pe, pe]')', al[pe], st_matrix("__sbmb_beta"))
+		else out[b, .] = (vec(pm[pe, pe]')', al[pe])
 	}
 	__nwsbm_tau = tau0
 	__nwsbm_tau2 = tau20
@@ -1080,6 +1083,52 @@ real matrix SbmPPC(real matrix y, real scalar directed, real scalar model, real 
 		out[r, .] = (SbmStats(yr, directed), dobs, drep)
 	}
 	return(out)
+}
+
+// simulation from the fitted covariate model: link(mu_ij) = link(pi[z_i, z_j]) + sum_k beta_k x_ijk (logit, log, identity), memberships drawn from alpha (or the MAP blocks)
+real matrix SbmSimulateCov(real scalar directed, real scalar model, real scalar usemap, real matrix X)
+{
+	external real matrix __nwsbm_tau
+	real scalar n, q, i
+	real colvector z, u
+	real rowvector cs
+	real matrix pm, eta, y, mu, cv
+
+	n = rows(__nwsbm_tau)
+	q = cols(__nwsbm_tau)
+	pm = st_matrix("e(pi)")
+	z = J(n, 1, 1)
+	if (usemap) {
+		for (i = 1; i <= n; i++) z[i] = (select(1..q, __nwsbm_tau[i, .] :== max(__nwsbm_tau[i, .])))[1]
+	}
+	else {
+		cs = runningsum(st_matrix("e(alpha)"))
+		u = runiform(n, 1)
+		for (i = 1; i <= n; i++) {
+			z[i] = 1
+			if (q > 1) z[i] = 1 + sum(u[i] :> cs[1..(q - 1)])
+		}
+	}
+	mu = pm[z, z]
+	cv = colshape(X * st_matrix("e(beta)")', n)
+	if (model == 0) {
+		mu = mu :* (mu :> 1e-12) :+ 1e-12 :* (mu :<= 1e-12)
+		mu = mu :* (mu :< 1 - 1e-12) :+ (1 - 1e-12) :* (mu :>= 1 - 1e-12)
+		eta = invlogit(logit(mu) + cv)
+		y = (runiform(n, n) :< eta)
+	}
+	else if (model == 1) {
+		mu = mu :* (mu :> 1e-12) :+ 1e-12 :* (mu :<= 1e-12)
+		eta = exp(ln(mu) + cv)
+		y = rpoisson(1, 1, eta)
+	}
+	else {
+		eta = mu + cv
+		y = rnormal(1, 1, eta, sqrt(st_numscalar("e(sigma2)")))
+	}
+	_diag(y, 0)
+	if (!directed) y = uppertriangle(y, 0) + uppertriangle(y, 0)'
+	return(y)
 }
 
 end
