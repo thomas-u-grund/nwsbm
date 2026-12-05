@@ -37,6 +37,7 @@ capture mata: mata drop SbmBoot()
 capture mata: mata drop SbmMultiFit()
 capture mata: mata drop sbm_matchperm()
 capture mata: mata drop SbmDynFit()
+capture mata: mata drop SbmPPC()
 
 mata:
 mata set matastrict off
@@ -747,7 +748,10 @@ real matrix SbmSimulate(real scalar directed, real scalar model, real scalar use
 	else {
 		cs = runningsum(st_matrix("e(alpha)"))
 		u = runiform(n, 1)
-		for (i = 1; i <= n; i++) z[i] = 1 + sum(u[i] :> cs[1..(q - 1)])
+		for (i = 1; i <= n; i++) {
+			z[i] = 1
+			if (q > 1) z[i] = 1 + sum(u[i] :> cs[1..(q - 1)])
+		}
 	}
 	mu = pm[z, z]
 	if (model == 0) y = (runiform(n, n) :< mu)
@@ -974,6 +978,108 @@ real scalar SbmDynFit(real matrix ycat, real scalar directed, real scalar T, rea
 	st_matrix(transname, tr)
 	st_matrix(alphaname, alv)
 	return(qq)
+}
+
+// posterior predictive check: nrep draws of (memberships from the posterior tau, block parameters from their conjugate posterior given the draw, replicated network);
+// returns nrep x 9: the 7 statistics of SbmStats of the replicate, then the realized discrepancy (sum of squared Pearson residuals) of the observed and of the replicated network
+real matrix SbmPPC(real matrix y, real scalar directed, real scalar model, real scalar bvar, real scalar nrep)
+{
+	external real matrix __nwsbm_tau
+	real scalar n, q, r, i, a, b, k, dsum, dobs, drep
+	real colvector z, u
+	real rowvector cs
+	real matrix out, Z, mask, S, M, SS, th, v2, mu, vv, yr, cnt, ym, sd
+
+	n = rows(__nwsbm_tau)
+	q = cols(__nwsbm_tau)
+	out = J(nrep, 9, .)
+	mask = J(n, n, 1)
+	_diag(mask, 0)
+	for (r = 1; r <= nrep; r++) {
+		z = J(n, 1, 1)
+		for (i = 1; i <= n; i++) {
+			cs = runningsum(__nwsbm_tau[i, .])
+			u = runiform(1, 1) * cs[q]
+			z[i] = 1
+			if (q > 1) z[i] = 1 + sum(u :> cs[1..(q - 1)])
+		}
+		Z = J(n, q, 0)
+		for (i = 1; i <= n; i++) Z[i, z[i]] = 1
+		S = Z' * (y :* mask) * Z
+		M = Z' * mask * Z
+		SS = Z' * ((y :* y) :* mask) * Z
+		if (!directed) {
+			for (a = 1; a <= q; a++) {
+				S[a, a] = S[a, a] / 2
+				M[a, a] = M[a, a] / 2
+				SS[a, a] = SS[a, a] / 2
+			}
+		}
+		th = J(q, q, .)
+		v2 = J(q, q, .)
+		for (a = 1; a <= q; a++) {
+			for (b = (directed ? 1 : a); b <= q; b++) {
+				if (model == 0) th[a, b] = rbeta(1, 1, 1 + S[a, b], 1 + M[a, b] - S[a, b])
+				else if (model == 1) th[a, b] = rgamma(1, 1, 0.5 + S[a, b], 1 / max((M[a, b], 1e-12)))
+				else {
+					if (M[a, b] > 1) {
+						ym = S[a, b] / M[a, b]
+						v2[a, b] = (SS[a, b] - M[a, b] * ym^2) / rchi2(1, 1, M[a, b] - 1)
+						if (v2[a, b] < 1e-12) v2[a, b] = 1e-12
+						th[a, b] = ym + sqrt(v2[a, b] / M[a, b]) * rnormal(1, 1, 0, 1)
+					}
+					else {
+						th[a, b] = 0
+						v2[a, b] = 1
+					}
+				}
+				if (!directed) {
+					th[b, a] = th[a, b]
+					v2[b, a] = v2[a, b]
+				}
+			}
+		}
+		if (model == 2 & !bvar) {
+			// common variance: pool the block sums of squares
+			dsum = 0
+			k = 0
+			for (a = 1; a <= q; a++) {
+				for (b = (directed ? 1 : a); b <= q; b++) {
+					if (M[a, b] > 0) {
+						ym = S[a, b] / M[a, b]
+						dsum = dsum + SS[a, b] - M[a, b] * ym^2
+						k = k + M[a, b] - 1
+					}
+				}
+			}
+			sd = (dsum / rchi2(1, 1, max((k, 1)))) * J(q, q, 1)
+			v2 = sd
+			for (a = 1; a <= q; a++) for (b = (directed ? 1 : a); b <= q; b++) {
+				if (M[a, b] > 0) th[a, b] = S[a, b] / M[a, b] + sqrt(v2[a, b] / M[a, b]) * rnormal(1, 1, 0, 1)
+				if (!directed) th[b, a] = th[a, b]
+			}
+		}
+		mu = th[z, z]
+		if (model == 0) {
+			vv = mu :* (1 :- mu)
+			yr = (runiform(n, n) :< mu)
+		}
+		else if (model == 1) {
+			vv = mu
+			yr = rpoisson(1, 1, mu)
+		}
+		else {
+			vv = v2[z, z]
+			yr = rnormal(1, 1, mu, sqrt(vv))
+		}
+		_diag(yr, 0)
+		if (!directed) yr = uppertriangle(yr, 0) + uppertriangle(yr, 0)'
+		vv = vv :+ 1e-12
+		dobs = sum(((y :- mu):^2 :/ vv) :* mask) / (directed ? 1 : 2)
+		drep = sum(((yr :- mu):^2 :/ vv) :* mask) / (directed ? 1 : 2)
+		out[r, .] = (SbmStats(yr, directed), dobs, drep)
+	}
+	return(out)
 }
 
 end
