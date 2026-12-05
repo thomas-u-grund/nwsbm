@@ -39,6 +39,15 @@ capture mata: mata drop sbm_matchperm()
 capture mata: mata drop SbmDynFit()
 capture mata: mata drop SbmPPC()
 capture mata: mata drop SbmSimulateCov()
+capture mata: mata drop SbmCtx()
+capture mata: mata drop SbmEntry()
+capture mata: mata drop SbmFitted2()
+capture mata: mata drop SbmSimulate2()
+capture mata: mata drop SbmDrawZ()
+capture mata: mata drop SbmMultiSim()
+capture mata: mata drop SbmDynZ()
+capture mata: mata drop SbmDynSim()
+capture mata: mata drop SbmFitted_dyn()
 
 mata:
 mata set matastrict off
@@ -847,10 +856,10 @@ real rowvector sbm_matchperm(real matrix p0, real matrix pm)
 // parametric bootstrap of the block parameters: reps networks are drawn from the fitted model (SbmSimulate), the model with the same number of blocks
 // is fitted to each (memberships estimated afresh, so the uncertainty of the memberships is part of the variation), and the blocks are matched to the
 // original ones. Returns reps rows: vec of pi (row-major, Q*Q), then alpha (Q). The memberships of the original fit are restored at the end.
-real matrix SbmBoot(real scalar reps, real scalar directed, real scalar model, real scalar bvar, real scalar usemap, real scalar seed, real scalar restarts, real matrix X)
+real matrix SbmBoot(real scalar reps, real scalar directed, real scalar model, real scalar bvar, real scalar usemap, real scalar seed, real scalar restarts, real matrix X, real scalar cx, real scalar dc)
 {
 	external real matrix __nwsbm_tau, __nwsbm_tau2
-	real matrix tau0, p0, pm, y, out, tau20
+	real matrix tau0, p0, pm, y, out, tau20, zb
 	real rowvector al, pe
 	real scalar b, q
 
@@ -858,17 +867,22 @@ real matrix SbmBoot(real scalar reps, real scalar directed, real scalar model, r
 	tau20 = __nwsbm_tau2
 	q = cols(tau0)
 	p0 = st_matrix("e(pi)")
-	out = J(reps, q * q + q + cols(X), .)
+	out = J(reps, q * q + q + cols(X) + (model >= 3 ? q * q : 0), .)
 	for (b = 1; b <= reps; b++) {
 		__nwsbm_tau = tau0
-		if (cols(X) > 0) y = SbmSimulateCov(directed, model, usemap, X)
+		if (cx) y = SbmSimulate2(usemap)
+		else if (cols(X) > 0) y = SbmSimulateCov(directed, model, usemap, X)
 		else y = SbmSimulate(directed, model, usemap, bvar)
-		(void) SbmFit(y, directed, model, 0, 0, q, q, 0, 0, seed + b, restarts, 0, 1, 0, 0, 0, bvar, X, "__sbmb_tab", "__sbmb_pi", "__sbmb_al", "__sbmb_bs", "__sbmb_al2", "__sbmb_bs2", "__sbmb_beta")
+		(void) SbmFit(y, directed, model, 0, dc, q, q, 0, 0, seed + b, restarts, 0, 1, 0, 0, 0, bvar, X, "__sbmb_tab", "__sbmb_pi", "__sbmb_al", "__sbmb_bs", "__sbmb_al2", "__sbmb_bs2", "__sbmb_beta")
 		pm = st_matrix("__sbmb_pi")
 		al = st_matrix("__sbmb_al")
 		pe = sbm_matchperm(p0, pm)
-		if (cols(X) > 0) out[b, .] = (vec(pm[pe, pe]')', al[pe], st_matrix("__sbmb_beta"))
-		else out[b, .] = (vec(pm[pe, pe]')', al[pe])
+		out[b, 1..(q * q + q)] = (vec(pm[pe, pe]')', al[pe])
+		if (cols(X) > 0) out[b, (q * q + q + 1)..(q * q + q + cols(X))] = st_matrix("__sbmb_beta")'
+		if (model >= 3) {
+			zb = st_matrix("__nwsbm_S2")
+			out[b, (q * q + q + cols(X) + 1)..(q * q + q + cols(X) + q * q)] = vec(zb[pe, pe]')'
+		}
 	}
 	__nwsbm_tau = tau0
 	__nwsbm_tau2 = tau20
@@ -1130,6 +1144,241 @@ real matrix SbmSimulateCov(real scalar directed, real scalar model, real scalar 
 	_diag(y, 0)
 	if (!directed) y = uppertriangle(y, 0) + uppertriangle(y, 0)'
 	return(y)
+}
+
+// ---- general fitted values and simulation for one-mode fits with degree correction, covariates and/or zero inflation ----
+// SbmCtx reads the model of the last fit (e() results), the observed network y (degrees) and the covariates of the fit (__nwsbm_xk) into the externals __cx_*
+void SbmCtx(real matrix y, real scalar directed)
+{
+	external real matrix __nwsbm_tau, __nwsbm_xk, __cx_pm, __cx_z0, __cx_s2, __cx_cv
+	external real colvector __cx_to, __cx_ti
+	external real scalar __cx_model, __cx_dc, __cx_dir, __cx_cov
+	real scalar n, q, it, p
+	real matrix E0, tw, buf, mask
+	real colvector wo, wi, den
+
+	n = rows(__nwsbm_tau)
+	q = cols(__nwsbm_tau)
+	__cx_dir = directed
+	__cx_pm = st_matrix("e(pi)")
+	__cx_model = (st_global("e(model)") == "bernoulli" ? 0 : (st_global("e(model)") == "poisson" ? 1 : (st_global("e(model)") == "gaussian" ? 2 : (st_global("e(model)") == "zipoisson" ? 3 : 4))))
+	__cx_dc = (st_global("e(degreecorrected)") == "yes")
+	__cx_z0 = (__cx_model >= 3 ? st_matrix("e(zeroprob)") : J(q, q, 0))
+	__cx_s2 = J(q, q, 0)
+	if (__cx_model == 2 | __cx_model == 4) __cx_s2 = J(q, q, st_numscalar("e(sigma2)"))
+	if (st_global("e(blockvar)") == "yes") __cx_s2 = st_matrix("e(sigma2_block)")
+	p = st_numscalar("e(ncov)")
+	__cx_cov = (p > 0)
+	__cx_cv = J(0, 0, .)
+	if (__cx_cov) __cx_cv = colshape(__nwsbm_xk * st_matrix("e(beta)")', n)
+	__cx_to = J(n, 1, 1)
+	__cx_ti = J(n, 1, 1)
+	if (__cx_dc) {
+		mask = J(n, n, 1)
+		_diag(mask, 0)
+		wo = rowsum(y :* mask)
+		wi = directed ? colsum(y :* mask)' : wo
+		if (!__cx_cov) {
+			__cx_to = wo
+			__cx_ti = wi
+		}
+		else {
+			E0 = exp(__cx_cv) :* mask
+			__cx_to = wo :/ mean(wo)
+			__cx_ti = wi :/ mean(wi)
+			for (it = 1; it <= 500; it++) {
+				tw = __cx_ti :* __nwsbm_tau
+				buf = E0 * tw
+				den = rowsum(__nwsbm_tau :* (buf * __cx_pm'))
+				__cx_to = wo :/ den
+				__cx_to = __cx_to :/ mean(__cx_to)
+				if (directed) {
+					tw = __cx_to :* __nwsbm_tau
+					buf = E0' * tw
+					den = rowsum(__nwsbm_tau :* (buf * __cx_pm))
+					__cx_ti = wi :/ den
+					__cx_ti = __cx_ti :/ mean(__cx_ti)
+				}
+				else __cx_ti = __cx_to
+			}
+		}
+	}
+}
+
+// expected value of every tie when the actors are in blocks a (rows) and b (columns): an n x n matrix (diagonal not meaningful)
+real matrix SbmEntry(real scalar a, real scalar b)
+{
+	external real matrix __cx_pm, __cx_z0, __cx_cv
+	external real colvector __cx_to, __cx_ti
+	external real scalar __cx_model, __cx_dc, __cx_cov
+	real scalar n
+	real matrix M, pv
+
+	n = rows(__cx_to)
+	pv = __cx_pm[a, b]
+	if (__cx_cov) {
+		if (__cx_model == 0) M = invlogit(logit(min((max((pv, 1e-12)), 1 - 1e-12))) :+ __cx_cv)
+		else if (__cx_model == 1) M = max((pv, 1e-12)) :* exp(__cx_cv)
+		else M = pv :+ __cx_cv
+	}
+	else M = J(n, n, pv)
+	if (__cx_dc) M = (__cx_to * __cx_ti') :* M
+	if (__cx_model >= 3) M = M :* (1 - __cx_z0[a, b])
+	return(M)
+}
+
+real matrix SbmFitted2()
+{
+	external real matrix __nwsbm_tau
+	real scalar a, b, q
+	real matrix P
+
+	q = cols(__nwsbm_tau)
+	P = J(rows(__nwsbm_tau), rows(__nwsbm_tau), 0)
+	for (a = 1; a <= q; a++) for (b = 1; b <= q; b++) P = P + (__nwsbm_tau[., a] * __nwsbm_tau[., b]') :* SbmEntry(a, b)
+	_diag(P, 0)
+	return(P)
+}
+
+real matrix SbmSimulate2(real scalar usemap)
+{
+	external real matrix __nwsbm_tau, __cx_pm, __cx_z0, __cx_s2, __cx_cv
+	external real colvector __cx_to, __cx_ti
+	external real scalar __cx_model, __cx_dc, __cx_dir, __cx_cov
+	real scalar n, q, i, a, b
+	real colvector z, u
+	real rowvector cs
+	real matrix mu, y, s2, zm, Mb, Ib
+
+	n = rows(__nwsbm_tau)
+	q = cols(__nwsbm_tau)
+	z = J(n, 1, 1)
+	if (usemap) {
+		for (i = 1; i <= n; i++) z[i] = (select(1..q, __nwsbm_tau[i, .] :== max(__nwsbm_tau[i, .])))[1]
+	}
+	else {
+		cs = runningsum(st_matrix("e(alpha)"))
+		u = runiform(n, 1)
+		for (i = 1; i <= n; i++) {
+			z[i] = 1
+			if (q > 1) z[i] = 1 + sum(u[i] :> cs[1..(q - 1)])
+		}
+	}
+	mu = J(n, n, 0)
+	for (a = 1; a <= q; a++) {
+		for (b = 1; b <= q; b++) {
+			Mb = SbmEntry(a, b)
+			Ib = (z :== a) * (z :== b)'
+			mu = mu + Mb :* Ib
+		}
+	}
+	if (__cx_model >= 3) {
+		// mu holds (1 - z0) times the mean of the count / Gaussian part: divide it back out for the draw
+		zm = __cx_z0[z, z]
+		mu = mu :/ (1 :- zm)
+	}
+	if (__cx_model == 0) y = (runiform(n, n) :< mu)
+	else if (__cx_model == 1 | __cx_model == 3) y = rpoisson(1, 1, mu)
+	else {
+		s2 = __cx_s2[z, z]
+		y = rnormal(1, 1, mu, sqrt(s2))
+	}
+	if (__cx_model >= 3) y = y :* (runiform(n, n) :>= zm)
+	_diag(y, 0)
+	if (!__cx_dir) y = uppertriangle(y, 0) + uppertriangle(y, 0)'
+	return(y)
+}
+
+// ---- multiplex and dynamic fits: memberships drawn from the fitted model, one network per layer / wave ----
+real colvector SbmDrawZ(real scalar usemap)
+{
+	external real matrix __nwsbm_tau
+	real scalar n, q, i
+	real colvector z, u
+	real rowvector cs
+
+	n = rows(__nwsbm_tau)
+	q = cols(__nwsbm_tau)
+	z = J(n, 1, 1)
+	if (usemap) {
+		for (i = 1; i <= n; i++) z[i] = (select(1..q, __nwsbm_tau[i, .] :== max(__nwsbm_tau[i, .])))[1]
+	}
+	else {
+		cs = runningsum(st_matrix("e(alpha)"))
+		u = runiform(n, 1)
+		for (i = 1; i <= n; i++) {
+			z[i] = 1
+			if (q > 1) z[i] = 1 + sum(u[i] :> cs[1..(q - 1)])
+		}
+	}
+	return(z)
+}
+
+// layer l of a multiplex fit drawn given the blocks z (fam 0 Bernoulli, 1 Poisson, 2 Gaussian)
+real matrix SbmMultiSim(real scalar l, real colvector z, real scalar fam, real scalar dir)
+{
+	real scalar n
+	real matrix mu, y
+
+	n = rows(z)
+	mu = st_matrix("e(pi" + strofreal(l) + ")")[z, z]
+	if (fam == 0) y = (runiform(n, n) :< mu)
+	else if (fam == 1) y = rpoisson(1, 1, mu)
+	else y = rnormal(1, 1, mu, sqrt(st_matrix("e(sigma2)")[l]))
+	_diag(y, 0)
+	if (!dir) y = uppertriangle(y, 0) + uppertriangle(y, 0)'
+	return(y)
+}
+
+// blocks of every actor in every wave of a dynamic fit: the most probable ones (usemap) or a draw of the Markov chain
+real matrix SbmDynZ(real scalar usemap)
+{
+	external real matrix __nwsbm_zdyn
+	real scalar n, T, q, i, t
+	real matrix Z, tr
+	real rowvector cs, al
+
+	if (usemap) return(__nwsbm_zdyn)
+	n = rows(__nwsbm_zdyn)
+	T = cols(__nwsbm_zdyn)
+	al = st_matrix("e(alpha)")
+	q = cols(al)
+	tr = st_matrix("e(trans)")
+	Z = J(n, T, 1)
+	for (i = 1; i <= n; i++) {
+		cs = runningsum(al)
+		Z[i, 1] = 1
+		if (q > 1) Z[i, 1] = 1 + sum(runiform(1, 1) :> cs[1..(q - 1)])
+		for (t = 2; t <= T; t++) {
+			cs = runningsum(tr[Z[i, t - 1], .])
+			Z[i, t] = 1
+			if (q > 1) Z[i, t] = 1 + sum(runiform(1, 1) :> cs[1..(q - 1)])
+		}
+	}
+	return(Z)
+}
+
+real matrix SbmDynSim(real scalar t, real matrix Z, real scalar dir)
+{
+	real scalar n
+	real matrix mu, y
+
+	n = rows(Z)
+	mu = st_matrix("e(pi" + strofreal(t) + ")")[Z[., t], Z[., t]]
+	y = (runiform(n, n) :< mu)
+	_diag(y, 0)
+	if (!dir) y = uppertriangle(y, 0) + uppertriangle(y, 0)'
+	return(y)
+}
+
+real matrix SbmFitted_dyn(real scalar t)
+{
+	external real matrix __nwsbm_zdyn
+	real matrix P
+
+	P = st_matrix("e(pi" + strofreal(t) + ")")[__nwsbm_zdyn[., t], __nwsbm_zdyn[., t]]
+	_diag(P, 0)
+	return(P)
 }
 
 end

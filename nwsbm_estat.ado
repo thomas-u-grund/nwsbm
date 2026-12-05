@@ -139,19 +139,15 @@ capture program drop _nwsbm_chk
 program _nwsbm_chk
 	args what
 	if e(layers) < . | e(waves) < . {
-		di as error "estat `what' is not available after a multiplex or dynamic fit"
+		di as error "estat `what' is available for one-network fits; after a multiplex or dynamic fit use {bf:estat fitted}, {bf:estat simulate} and {bf:estat gof}"
 		exit 198
 	}
 	if "`e(membership)'" == "LBM" {
 		di as error "estat `what' is available for one-mode networks"
 		exit 198
 	}
-	if "`e(model)'" == "zipoisson" {
-		di as error "estat `what' is not available after a zero-inflated fit"
-		exit 198
-	}
-	if e(ncov) > 0 & "`what'" != "bootstrap" {
-		di as error "estat `what' is not available after a fit with covariates"
+	if "`what'" == "ppc" & (e(ncov) > 0 | "`e(degreecorrected)'" == "yes" | inlist("`e(model)'", "zipoisson", "zigaussian")) {
+		di as error "estat gof, ppc is available for fits without covariates, degree correction and zero inflation; use estat gof (simulation from the fitted model) or estat bootstrap"
 		exit 198
 	}
 	if e(ncov) > 0 {
@@ -161,16 +157,13 @@ program _nwsbm_chk
 			exit 498
 		}
 	}
-	if "`e(degreecorrected)'" == "yes" {
-		di as error "estat `what' is not available after a degree-corrected fit"
-		exit 198
-	}
 	capture mata: mata describe __nwsbm_tau
 	if _rc {
 		di as error "the memberships of the fit are no longer available; refit before estat `what'"
 		exit 498
 	}
 end
+
 
 * a network of nwcommands from the Mata matrix __nwsbm_out
 capture program drop _nwsbm_mknet
@@ -200,9 +193,16 @@ capture program drop _nwsbm_estat_fitted
 program _nwsbm_estat_fitted, rclass
 	version 14
 	syntax , GENerate(string) [REPLACE]
+	if e(layers) < . | e(waves) < . {
+		_nwsbm_multi_fitted `generate', `replace'
+		exit
+	}
 	_nwsbm_chk fitted
+	_nwsbm_cxprep
+	local cx = r(cx)
 	capture mata: mata drop __nwsbm_out
-	mata: __nwsbm_out = SbmFitted()
+	if `cx' mata: __nwsbm_out = SbmFitted2()
+	else mata: __nwsbm_out = SbmFitted()
 	_nwsbm_mknet `generate', valued `replace'
 	mata: st_numscalar("__nwsbm_mp", sum(__nwsbm_out) / (rows(__nwsbm_out) * (rows(__nwsbm_out) - 1)))
 	return scalar mean = scalar(__nwsbm_mp)
@@ -215,20 +215,28 @@ capture program drop _nwsbm_estat_simulate
 program _nwsbm_estat_simulate, rclass
 	version 14
 	syntax , GENerate(string) [NSIM(integer 1) SEED(integer -1) MAPmembers REPLACE]
+	if e(layers) < . | e(waves) < . {
+		_nwsbm_multi_simulate `generate', nsim(`nsim') seed(`seed') `mapmembers' `replace'
+		exit
+	}
 	_nwsbm_chk simulate
+	_nwsbm_cxprep
+	local cx = r(cx)
 	if `nsim' < 1 | `nsim' > 10000 {
 		di as error "nsim() must be between 1 and 10000"
 		exit 198
 	}
 	if `seed' >= 0 set seed `seed'
-	local model = cond("`e(model)'" == "bernoulli", 0, cond("`e(model)'" == "poisson", 1, 2))
+	local model = cond("`e(model)'" == "bernoulli", 0, cond("`e(model)'" == "poisson", 1, cond("`e(model)'" == "gaussian", 2, cond("`e(model)'" == "zipoisson", 3, 4))))
 	local bvar = ("`e(blockvar)'" == "yes")
 	local um = ("`mapmembers'" != "")
 	local valued = cond(`model' == 0, "", "valued")
+	if `cx' & "`e(model)'" == "bernoulli" local valued ""
 	forvalues s = 1/`nsim' {
 		local nm = cond(`nsim' == 1, "`generate'", "`generate'_`s'")
 		capture mata: mata drop __nwsbm_out
-		mata: __nwsbm_out = SbmSimulate(`=e(directed)', `model', `um', `bvar')
+		if `cx' mata: __nwsbm_out = SbmSimulate2(`um')
+		else mata: __nwsbm_out = SbmSimulate(`=e(directed)', `model', `um', `bvar')
 		_nwsbm_mknet `nm', `valued' `replace'
 	}
 	capture mata: mata drop __nwsbm_out
@@ -240,7 +248,15 @@ capture program drop _nwsbm_estat_gof
 program _nwsbm_estat_gof, rclass
 	version 14
 	syntax [, NSIM(integer 100) SEED(integer -1) MAPmembers PPC]
-	_nwsbm_chk gof
+	if e(layers) < . | e(waves) < . {
+		_nwsbm_multi_gof, nsim(`nsim') seed(`seed') `mapmembers'
+		return add
+		exit
+	}
+	if "`ppc'" != "" _nwsbm_chk ppc
+	else _nwsbm_chk gof
+	_nwsbm_cxprep
+	local cx = r(cx)
 	if "`ppc'" != "" {
 		if "`mapmembers'" != "" {
 			di as error "ppc and mapmembers cannot be combined"
@@ -258,7 +274,7 @@ program _nwsbm_estat_gof, rclass
 	local netname "`e(network)'"
 	_nwsyntax `netname', max(1)
 	local dir = e(directed)
-	local model = cond("`e(model)'" == "bernoulli", 0, cond("`e(model)'" == "poisson", 1, 2))
+	local model = cond("`e(model)'" == "bernoulli", 0, cond("`e(model)'" == "poisson", 1, cond("`e(model)'" == "gaussian", 2, cond("`e(model)'" == "zipoisson", 3, 4))))
 	local bvar = ("`e(blockvar)'" == "yes")
 	local um = ("`mapmembers'" != "")
 	capture mata: mata drop __nwsbm_yo __nwsbm_sim
@@ -271,7 +287,7 @@ program _nwsbm_estat_gof, rclass
 	}
 	tempname OBS SIM
 	mata: st_matrix("`OBS'", SbmStats(__nwsbm_yo, `dir'))
-	mata: __nwsbm_sim = J(`nsim', 7, .); for (__k = 1; __k <= `nsim'; __k++) __nwsbm_sim[__k, .] = SbmStats(SbmSimulate(`dir', `model', `um', `bvar'), `dir')
+	mata: __nwsbm_sim = J(`nsim', 7, .); for (__k = 1; __k <= `nsim'; __k++) __nwsbm_sim[__k, .] = SbmStats(`=cond(`cx', "SbmSimulate2(`um')", "SbmSimulate(`dir', `model', `um', `bvar')")', `dir')
 	mata: st_matrix("`SIM'", __nwsbm_sim)
 	capture mata: mata drop __nwsbm_yo __nwsbm_sim __k
 	local names "mean_tie sd_outstrength sd_instrength max_outstrength max_instrength transitivity reciprocity"
@@ -315,20 +331,27 @@ capture program drop _nwsbm_estat_boot
 program _nwsbm_estat_boot, rclass
 	version 14
 	syntax [, REPs(integer 100) SEED(integer 1) MAPmembers RESTarts(integer 2) LEVel(cilevel)]
+	if e(layers) < . | e(waves) < . {
+		di as error "estat bootstrap is available for one-network fits"
+		exit 198
+	}
 	_nwsbm_chk bootstrap
+	_nwsbm_cxprep
+	local cx = r(cx)
+	local dcf = ("`e(degreecorrected)'" == "yes")
 	if `reps' < 10 | `reps' > 5000 {
 		di as error "reps() must be between 10 and 5000"
 		exit 198
 	}
 	local q = e(Q)
 	local dir = e(directed)
-	local model = cond("`e(model)'" == "bernoulli", 0, cond("`e(model)'" == "poisson", 1, 2))
+	local model = cond("`e(model)'" == "bernoulli", 0, cond("`e(model)'" == "poisson", 1, cond("`e(model)'" == "gaussian", 2, cond("`e(model)'" == "zipoisson", 3, 4))))
 	local bvar = ("`e(blockvar)'" == "yes")
 	local um = ("`mapmembers'" != "")
 	capture mata: mata drop __nwsbm_bt
 	local npc = e(ncov)
-	if `npc' > 0 mata: __nwsbm_bt = SbmBoot(`reps', `dir', `model', `bvar', `um', `seed', `restarts', __nwsbm_xk)
-	else mata: __nwsbm_bt = SbmBoot(`reps', `dir', `model', `bvar', `um', `seed', `restarts', J(0, 0, .))
+	if `npc' > 0 mata: __nwsbm_bt = SbmBoot(`reps', `dir', `model', `bvar', `um', `seed', `restarts', __nwsbm_xk, `cx', `dcf')
+	else mata: __nwsbm_bt = SbmBoot(`reps', `dir', `model', `bvar', `um', `seed', `restarts', J(0, 0, .), `cx', `dcf')
 	tempname PI AL SEP SEA LOP HIP
 	matrix `PI' = e(pi)
 	matrix `AL' = e(alpha)
@@ -385,6 +408,27 @@ program _nwsbm_estat_boot, rclass
 		di as text "Boot. SE: parametric bootstrap with the memberships redrawn and the blocks refitted; Cond. SE: standard error given the estimated blocks (as in the fit)."
 		return matrix se_beta = `SBB'
 	}
+	if inlist("`e(model)'", "zipoisson", "zigaussian") {
+		tempname ZP SZ
+		matrix `ZP' = e(zeroprob)
+		matrix `SZ' = `ZP'
+		di
+		di as text "Probability of a structural zero"
+		di as text "{hline 14}{c TT}{hline 22}"
+		di as text %13s "Parameter" " {c |}" %11s "Estimate" %11s "Boot. SE"
+		di as text "{hline 14}{c +}{hline 22}"
+		forvalues a = 1/`q' {
+			forvalues c = 1/`q' {
+				local col = `q' * `q' + `q' + `npc' + (`a' - 1) * `q' + `c'
+				mata: st_numscalar("__bs", sqrt(variance(__nwsbm_bt[., `col'])[1, 1]))
+				matrix `SZ'[`a', `c'] = scalar(__bs)
+				if !`dir' & `c' < `a' continue
+				di as text %13s "zero[`a',`c']" " {c |}" as result %11.4f `ZP'[`a', `c'] %11.4f scalar(__bs)
+			}
+		}
+		di as text "{hline 14}{c BT}{hline 22}"
+		return matrix se_zeroprob = `SZ'
+	}
 	di as text "The standard errors include the uncertainty about the memberships; the percentile limits are those of the replicates."
 	capture mata: mata drop __nwsbm_bt __v
 	capture scalar drop __bm __bs __bl __bh
@@ -404,7 +448,7 @@ program _nwsbm_estat_ppc, rclass
 	local netname "`e(network)'"
 	_nwsyntax `netname', max(1)
 	local dir = e(directed)
-	local model = cond("`e(model)'" == "bernoulli", 0, cond("`e(model)'" == "poisson", 1, 2))
+	local model = cond("`e(model)'" == "bernoulli", 0, cond("`e(model)'" == "poisson", 1, cond("`e(model)'" == "gaussian", 2, cond("`e(model)'" == "zipoisson", 3, 4))))
 	local bvar = ("`e(blockvar)'" == "yes")
 	capture mata: mata drop __nwsbm_yo __nwsbm_sim
 	mata: __nwsbm_yo = sbm_ymat(*(`netobj'->get_matrix()), `dir')
@@ -462,4 +506,166 @@ program _nwsbm_estat_ppc, rclass
 	matrix rownames `R' = `names'
 	return matrix ppc = `R'
 	return scalar nsim = `nsim'
+end
+
+capture program drop _nwsbm_cxprep
+program _nwsbm_cxprep, rclass
+	local cx = ("`e(degreecorrected)'" == "yes" | e(ncov) > 0 | inlist("`e(model)'", "zipoisson", "zigaussian"))
+	if `cx' {
+		local nm "`e(network)'"
+		_nwsyntax `nm', max(1)
+		capture mata: mata drop __nwsbm_yo
+		mata: __nwsbm_yo = sbm_ymat(*(`netobj'->get_matrix()), `=e(directed)')
+		mata: SbmCtx(__nwsbm_yo, `=e(directed)')
+		capture mata: mata drop __nwsbm_yo
+	}
+	return scalar cx = `cx'
+end
+
+* ---- multiplex and dynamic fits ----
+capture program drop _nwsbm_multi_names
+program _nwsbm_multi_names
+	* the number of layers or waves into r-like locals of the caller
+	c_local L = cond(e(layers) < ., e(layers), e(waves))
+end
+
+capture program drop _nwsbm_multi_fitted
+program _nwsbm_multi_fitted
+	syntax namelist(max=1), [REPLACE]
+	local stub `namelist'
+	_nwsbm_multi_names
+	local dir = e(directed)
+	local multi = (e(layers) < .)
+	forvalues l = 1/`L' {
+		capture mata: mata drop __nwsbm_out
+		if `multi' mata: __nwsbm_out = __nwsbm_tau * st_matrix("e(pi`l')") * __nwsbm_tau'; _diag(__nwsbm_out, 0)
+		else mata: __nwsbm_out = SbmFitted_dyn(`l')
+		_nwsbm_mknet `stub'`l', valued `replace'
+	}
+	capture mata: mata drop __nwsbm_out
+	di as text "Expected tie values of the fitted `e(model)' model stored as the valued networks {bf:`stub'1} ... {bf:`stub'`L'}" cond(`multi', ".", " (blocks fixed at the most probable ones of every wave).")
+end
+
+capture program drop _nwsbm_multi_simulate
+program _nwsbm_multi_simulate
+	syntax namelist(max=1), NSIM(integer) SEED(integer) [MAPmembers REPLACE]
+	local stub `namelist'
+	_nwsbm_multi_names
+	local multi = (e(layers) < .)
+	local dir = e(directed)
+	local um = ("`mapmembers'" != "")
+	if `nsim' < 1 | `nsim' > 10000 {
+		di as error "nsim() must be between 1 and 10000"
+		exit 198
+	}
+	if `seed' >= 0 set seed `seed'
+	if `multi' local fams "`e(layer_models)'"
+	forvalues s = 1/`nsim' {
+		if `multi' mata: __nwsbm_z = SbmDrawZ(`um')
+		else mata: __nwsbm_z = SbmDynZ(`um')
+		forvalues l = 1/`L' {
+			local nm = cond(`nsim' == 1, "`stub'`l'", "`stub'_`s'_`l'")
+			capture mata: mata drop __nwsbm_out
+			if `multi' {
+				local f : word `l' of `fams'
+				local fam = cond("`f'" == "bernoulli", 0, cond("`f'" == "poisson", 1, 2))
+				mata: __nwsbm_out = SbmMultiSim(`l', __nwsbm_z, `fam', `dir')
+				_nwsbm_mknet `nm', `=cond(`fam' == 0, "", "valued")' `replace'
+			}
+			else {
+				mata: __nwsbm_out = SbmDynSim(`l', __nwsbm_z, `dir')
+				_nwsbm_mknet `nm', `replace'
+			}
+		}
+	}
+	capture mata: mata drop __nwsbm_out __nwsbm_z
+	di as text "`nsim' draw(s) from the fitted `e(model)' model stored as networks {bf:`stub'...} (one per " cond(`multi', "layer", "wave") ")."
+end
+
+capture program drop _nwsbm_multi_gof
+program _nwsbm_multi_gof, rclass
+	syntax, NSIM(integer) SEED(integer) [MAPmembers]
+	_nwsbm_multi_names
+	local multi = (e(layers) < .)
+	local dir = e(directed)
+	local um = ("`mapmembers'" != "")
+	if `nsim' < 10 | `nsim' > 10000 {
+		di as error "nsim() must be between 10 and 10000"
+		exit 198
+	}
+	if `seed' >= 0 set seed `seed'
+	if `multi' local fams "`e(layer_models)'"
+	local nets "`e(networks)'"
+	forvalues l = 1/`L' {
+		local net : word `l' of `nets'
+		_nwsyntax `net', max(1)
+		capture mata: mata drop __nwsbm_yl`l'
+		mata: __nwsbm_yl`l' = sbm_ymat(*(`netobj'->get_matrix()), `dir')
+		mata: st_local("miss", strofreal(sum(__nwsbm_yl`l' :>= .)))
+		if `miss' > 0 {
+			di as error "estat gof does not handle a network with missing ties"
+			exit 198
+		}
+	}
+	forvalues l = 1/`L' {
+		capture mata: mata drop __nwsbm_sim`l'
+		mata: __nwsbm_sim`l' = J(`nsim', 7, .)
+	}
+	forvalues s = 1/`nsim' {
+		if `multi' mata: __nwsbm_z = SbmDrawZ(`um')
+		else mata: __nwsbm_z = SbmDynZ(`um')
+		forvalues l = 1/`L' {
+			if `multi' {
+				local f : word `l' of `fams'
+				local fam = cond("`f'" == "bernoulli", 0, cond("`f'" == "poisson", 1, 2))
+				mata: __nwsbm_sim`l'[`s', .] = SbmStats(SbmMultiSim(`l', __nwsbm_z, `fam', `dir'), `dir')
+			}
+			else mata: __nwsbm_sim`l'[`s', .] = SbmStats(SbmDynSim(`l', __nwsbm_z, `dir'), `dir')
+		}
+	}
+	forvalues l = 1/`L' {
+		tempname OBS SIM R`l'
+		mata: st_matrix("`OBS'", SbmStats(__nwsbm_yl`l', `dir'))
+		mata: st_matrix("`SIM'", __nwsbm_sim`l')
+		di
+		di as text "Layer / wave `l' (`: word `l' of `nets''):"
+		_nwsbm_gof_tab, obs(`OBS') sim(`SIM') nsim(`nsim') dir(`dir') res(`R`l'')
+		return matrix gof`l' = `R`l''
+		capture mata: mata drop __nwsbm_yl`l' __nwsbm_sim`l'
+	}
+	capture mata: mata drop __nwsbm_z
+	return scalar nsim = `nsim'
+end
+
+capture program drop _nwsbm_gof_tab
+program _nwsbm_gof_tab
+	syntax, OBS(name) SIM(name) NSIM(integer) DIR(integer) RES(name)
+	local names "mean_tie sd_outstrength sd_instrength max_outstrength max_instrength transitivity reciprocity"
+	local labs `" "Mean tie value" "SD out-strength" "SD in-strength" "Max out-strength" "Max in-strength" "Transitivity" "Reciprocity" "'
+	matrix `res' = J(7, 6, .)
+	di as text "{hline 20}{c TT}{hline 56}"
+	di as text %19s "Statistic" " {c |}" %10s "Observed" %10s "Sim. mean" %10s "Sim. SD" %10s "2.5%" %10s "97.5%" %10s "P-value"
+	di as text "{hline 20}{c +}{hline 56}"
+	forvalues j = 1/7 {
+		if `j' > 1 & `j' != 2 & `j' != 4 & `j' != 6 & !`dir' continue
+		if `j' == 7 & !`dir' continue
+		local ob = `obs'[1, `j']
+		if `ob' >= . continue
+		mata: __v = select(st_matrix("`sim'")[., `j'], st_matrix("`sim'")[., `j'] :< .)
+		mata: st_numscalar("__m", mean(__v)); st_numscalar("__s", sqrt(variance(__v)[1, 1])); st_numscalar("__p", (1 + sum(abs(__v :- mean(__v)) :>= abs(`ob' - mean(__v)) - 1e-12)) / (rows(__v) + 1))
+		mata: __vs = sort(__v, 1); st_numscalar("__lo", __vs[max((1, ceil(0.025 * rows(__vs))))]); st_numscalar("__hi", __vs[min((rows(__vs), ceil(0.975 * rows(__vs))))])
+		local lab : word `j' of `labs'
+		di as text %19s "`lab'" " {c |}" as result %10.4f `ob' %10.4f scalar(__m) %10.4f scalar(__s) %10.4f scalar(__lo) %10.4f scalar(__hi) %10.3f scalar(__p)
+		matrix `res'[`j', 1] = `ob'
+		matrix `res'[`j', 2] = scalar(__m)
+		matrix `res'[`j', 3] = scalar(__s)
+		matrix `res'[`j', 4] = scalar(__lo)
+		matrix `res'[`j', 5] = scalar(__hi)
+		matrix `res'[`j', 6] = scalar(__p)
+	}
+	di as text "{hline 20}{c BT}{hline 56}"
+	capture mata: mata drop __v __vs
+	capture scalar drop __m __s __p __lo __hi
+	matrix colnames `res' = observed simmean simsd lo95 hi95 pvalue
+	matrix rownames `res' = `names'
 end
