@@ -106,7 +106,7 @@ local e3 "nwsbm g6, blocks(2) absdiff(vmiss)"
 local c3 416
 local e4 "nwsbm g6, blocks(2) same(vconst)"
 local c4 198
-local e5 "nwsbm g6, blocks(2) model(poisson) degreecorrected covariates(c6)"
+local e5 "nwsbm g6, blocks(2) model(gaussian) degreecorrected covariates(c6)"
 local c5 198
 local e6 "nwsbm g6, blocks(2) icl(exact) covariates(c6)"
 local c6 198
