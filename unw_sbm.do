@@ -33,6 +33,8 @@ capture mata: mata drop sbm_checkmodes()
 capture mata: mata drop SbmFitted()
 capture mata: mata drop SbmSimulate()
 capture mata: mata drop SbmStats()
+capture mata: mata drop SbmBoot()
+capture mata: mata drop sbm_matchperm()
 
 mata:
 mata set matastrict off
@@ -767,5 +769,86 @@ real rowvector SbmStats(real matrix y, real scalar directed)
 	return((sum(y) / (n * (n - 1)), sqrt(variance(so)[1, 1]), sqrt(variance(si)[1, 1]), max(so), max(si), t2, rc))
 }
 
+
+// permutation of the columns of pm (Q x Q) that best matches the block parameters p0 (all permutations for Q <= 7, else greedy by rows)
+real rowvector sbm_matchperm(real matrix p0, real matrix pm)
+{
+	real scalar q, i, j, best, d, m
+	real rowvector pr, bp, used
+	real matrix P, P2
+
+	q = rows(p0)
+	if (q == 1) return(1)
+	bp = 1..q
+	if (q <= 7) {
+		// all permutations: insert the value m into every position of the permutations of 1..m-1
+		P = (1)
+		for (m = 2; m <= q; m++) {
+			P2 = J(0, m, .)
+			for (i = 1; i <= rows(P); i++) {
+				for (j = 1; j <= m; j++) {
+					if (j == 1) pr = (m, P[i, .])
+					else if (j == m) pr = (P[i, .], m)
+					else pr = (P[i, 1..(j - 1)], m, P[i, j..(m - 1)])
+					P2 = P2 \ pr
+				}
+			}
+			P = P2
+		}
+		best = .
+		for (i = 1; i <= rows(P); i++) {
+			pr = P[i, .]
+			d = sum(abs(p0 - pm[pr, pr]))
+			if (d < best) {
+				best = d
+				bp = pr
+			}
+		}
+		return(bp)
+	}
+	used = J(1, q, 0)
+	for (i = 1; i <= q; i++) {
+		best = .
+		for (j = 1; j <= q; j++) {
+			if (used[j]) continue
+			d = sum(abs(p0[i, .] - pm[j, .]))
+			if (d < best) {
+				best = d
+				bp[i] = j
+			}
+		}
+		used[bp[i]] = 1
+	}
+	return(bp)
+}
+
+// parametric bootstrap of the block parameters: reps networks are drawn from the fitted model (SbmSimulate), the model with the same number of blocks
+// is fitted to each (memberships estimated afresh, so the uncertainty of the memberships is part of the variation), and the blocks are matched to the
+// original ones. Returns reps rows: vec of pi (row-major, Q*Q), then alpha (Q). The memberships of the original fit are restored at the end.
+real matrix SbmBoot(real scalar reps, real scalar directed, real scalar model, real scalar bvar, real scalar usemap, real scalar seed, real scalar restarts)
+{
+	external real matrix __nwsbm_tau, __nwsbm_tau2
+	real matrix tau0, p0, pm, y, out, tau20
+	real rowvector al, pe
+	real scalar b, q
+
+	tau0 = __nwsbm_tau
+	tau20 = __nwsbm_tau2
+	q = cols(tau0)
+	p0 = st_matrix("e(pi)")
+	out = J(reps, q * q + q, .)
+	for (b = 1; b <= reps; b++) {
+		__nwsbm_tau = tau0
+		y = SbmSimulate(directed, model, usemap, bvar)
+		(void) SbmFit(y, directed, model, 0, 0, q, q, 0, 0, seed + b, restarts, 0, 1, 0, 0, 0, bvar, J(0, 0, .), "__sbmb_tab", "__sbmb_pi", "__sbmb_al", "__sbmb_bs", "__sbmb_al2", "__sbmb_bs2", "__sbmb_beta")
+		pm = st_matrix("__sbmb_pi")
+		al = st_matrix("__sbmb_al")
+		pe = sbm_matchperm(p0, pm)
+		out[b, .] = (vec(pm[pe, pe]')', al[pe])
+	}
+	__nwsbm_tau = tau0
+	__nwsbm_tau2 = tau20
+	return(out)
+}
 
 end

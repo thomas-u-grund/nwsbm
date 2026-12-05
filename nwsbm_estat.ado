@@ -22,12 +22,16 @@ program nwsbm_estat, rclass
 		_nwsbm_estat_simulate `rest'
 		return add
 	}
+	else if "`sub'" == "bootstrap" | ("`sub'" != "" & `len' >= 4 & "`sub'" == substr("bootstrap", 1, `len')) {
+		_nwsbm_estat_boot `rest'
+		return add
+	}
 	else if "`sub'" == "gof" {
 		_nwsbm_estat_gof `rest'
 		return add
 	}
 	else {
-		di as error "estat `sub' is not available after nwsbm; use {bf:estat icl}, {bf:estat blocks}, {bf:estat fitted}, {bf:estat simulate} or {bf:estat gof}"
+		di as error "estat `sub' is not available after nwsbm; use {bf:estat icl}, {bf:estat blocks}, {bf:estat fitted}, {bf:estat simulate}, {bf:estat gof} or {bf:estat bootstrap}"
 		error 198
 	}
 end
@@ -276,4 +280,65 @@ program _nwsbm_estat_gof, rclass
 	matrix rownames `R' = `names'
 	return matrix gof = `R'
 	return scalar nsim = `nsim'
+end
+
+* estat bootstrap: parametric bootstrap of the block parameters with the memberships estimated afresh in every replicate
+capture program drop _nwsbm_estat_boot
+program _nwsbm_estat_boot, rclass
+	version 14
+	syntax [, REPs(integer 100) SEED(integer 1) MAPmembers RESTarts(integer 2) LEVel(cilevel)]
+	_nwsbm_chk bootstrap
+	if `reps' < 10 | `reps' > 5000 {
+		di as error "reps() must be between 10 and 5000"
+		exit 198
+	}
+	local q = e(Q)
+	local dir = e(directed)
+	local model = cond("`e(model)'" == "bernoulli", 0, cond("`e(model)'" == "poisson", 1, 2))
+	local bvar = ("`e(blockvar)'" == "yes")
+	local um = ("`mapmembers'" != "")
+	capture mata: mata drop __nwsbm_bt
+	mata: __nwsbm_bt = SbmBoot(`reps', `dir', `model', `bvar', `um', `seed', `restarts')
+	tempname PI AL SEP SEA LOP HIP
+	matrix `PI' = e(pi)
+	matrix `AL' = e(alpha)
+	matrix `SEP' = `PI'
+	matrix `LOP' = `PI'
+	matrix `HIP' = `PI'
+	matrix `SEA' = `AL'
+	local lo = (100 - `level') / 200
+	forvalues a = 1/`q' {
+		forvalues c = 1/`q' {
+			local col = (`a' - 1) * `q' + `c'
+			mata: st_numscalar("__bm", mean(__nwsbm_bt[., `col'])); st_numscalar("__bs", sqrt(variance(__nwsbm_bt[., `col'])[1, 1])); __v = sort(__nwsbm_bt[., `col'], 1); st_numscalar("__bl", __v[max((1, ceil(`lo' * `reps')))]); st_numscalar("__bh", __v[min((`reps', ceil((1 - `lo') * `reps')))])
+			matrix `SEP'[`a', `c'] = scalar(__bs)
+			matrix `LOP'[`a', `c'] = scalar(__bl)
+			matrix `HIP'[`a', `c'] = scalar(__bh)
+		}
+		mata: st_numscalar("__bs", sqrt(variance(__nwsbm_bt[., `q' * `q' + `a'])[1, 1]))
+		matrix `SEA'[1, `a'] = scalar(__bs)
+	}
+	di
+	di as text "Parametric bootstrap of the block parameters (`reps' networks drawn from the fitted model, `q' blocks refitted each time, blocks matched to the original ones)"
+	di as text "{hline 14}{c TT}{hline 44}"
+	di as text %13s "Parameter" " {c |}" %11s "Estimate" %11s "Boot. SE" %11s "[`level'% lower" %11s "upper]"
+	di as text "{hline 14}{c +}{hline 44}"
+	forvalues a = 1/`q' {
+		forvalues c = 1/`q' {
+			if !`dir' & `c' < `a' continue
+			di as text %13s "pi[`a',`c']" " {c |}" as result %11.4f `PI'[`a', `c'] %11.4f `SEP'[`a', `c'] %11.4f `LOP'[`a', `c'] %11.4f `HIP'[`a', `c']
+		}
+	}
+	forvalues a = 1/`q' {
+		di as text %13s "alpha[`a']" " {c |}" as result %11.4f `AL'[1, `a'] %11.4f `SEA'[1, `a']
+	}
+	di as text "{hline 14}{c BT}{hline 44}"
+	di as text "The standard errors include the uncertainty about the memberships; the percentile limits are those of the replicates."
+	capture mata: mata drop __nwsbm_bt __v
+	capture scalar drop __bm __bs __bl __bh
+	return matrix se_pi = `SEP'
+	return matrix lo_pi = `LOP'
+	return matrix hi_pi = `HIP'
+	return matrix se_alpha = `SEA'
+	return scalar reps = `reps'
 end

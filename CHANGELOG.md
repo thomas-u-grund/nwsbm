@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- `estat bootstrap`: parametric bootstrap standard errors and percentile limits of the block parameters and block proportions, with the memberships estimated afresh in every replicate. On a planted network they equal the binomial standard errors of the known partition within 13 percent (test `cscripts/test_nwsbm_boot.do`).
 - `icl(exact)` for `model(poisson)` without degree correction and `model(gaussian)` with one common variance (one-mode, no missing ties): the exact ICL of the fitted partition with conjugate priors (stated in the help), equal to a numerical integration in R to 5 digits (test `cscripts/test_nwsbm_exactvalued.do`, reference `dev/ref_exact_valued.R`). Not with `greedy`. Needs the rebuilt plugin (macOS built; Linux and Windows from CI).
 - `estat fitted` (expected tie values as a valued network), `estat simulate` (networks drawn from the fitted model) and `estat gof` (observed network against simulated ones: tie value, strength, transitivity, reciprocity), for one-mode fits without covariates and without degree correction. The fitted values equal R `sbm` `predict()` (test `cscripts/test_nwsbm_post.do`, reference `dev/ref_pred.R`).
 
