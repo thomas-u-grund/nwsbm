@@ -1,4 +1,4 @@
-*! version 1.1.2  01dec2026 nwsbm
+*! version 1.2.0  06dec2026 nwsbm
 * Copyright (C) 2026 Thomas U. Grund. Part of nwsbm; GNU GPL-3 (see LICENSE).
 capture program drop _nwsbm_libcheck
 program _nwsbm_libcheck

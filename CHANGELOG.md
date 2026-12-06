@@ -1,6 +1,12 @@
 # Changelog
 
-## [Unreleased]
+## [1.2.0] - 2026-12-06
+
+Summary: nwsbm now fits multiplex and dynamic block models, zero-inflated Poisson and Gaussian block models (one-mode and two-mode), degree correction with covariates (also two-mode), and has `icl(exact)` for the Poisson and Gaussian models, a parametric bootstrap, simulation, fitted values and goodness-of-fit and posterior predictive checks after almost all fits.
+
+### Results that change
+
+None. Every call that ran under 1.1.2 gives the same result; the reference tests against R `sbm`, `blockmodels` and `greed` pass unchanged. Calls that stopped with an error under 1.1.2 (for example `icl(exact)` with `model(poisson)` or `model(gaussian)`, `degreecorrected` with covariates, `estat` commands after a multiplex fit) now run.
 
 ### Added
 - `estat gof, ppc` after degree-corrected, covariate, covariate-degree-corrected, zero-inflated and multiplex fits (memberships from the posterior, parameters at the estimates; `cscripts/test_nwsbm_ppc2.do`). No counterpart in R.
