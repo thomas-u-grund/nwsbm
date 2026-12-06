@@ -18,8 +18,8 @@
 
 . describe, short
 
-Contains data from https://nwcommands.org/examples/lazega.nwdta
+Contains data
  Observations:            71
-    Variables:            13                  12 Nov 2026 09:54
+    Variables:            13
 Sorted by:
      Note: Dataset has changed since last saved.

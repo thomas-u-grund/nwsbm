@@ -8,10 +8,16 @@
 \section{Syntax}
 \begin{lstlisting}
 nwsbm netname [, options]
+nwsbm net1 net2 [net3 ...] [, options]      (multiplex: layers on the same actors)
+nwsbm wave1 wave2 [wave3 ...], dynamic [options]   (dynamic: waves of one binary network)
 nwsbm [, generate(stub) replace]            (replay after a fit)
 nwsbm version
 estat icl
 estat blocks
+estat fitted, generate(name) [replace]
+estat simulate, generate(name) [nsim(#) seed(#) mapmembers replace]
+estat bootstrap [, reps(#) seed(#) mapmembers restarts(#) level(#)]
+estat gof [, nsim(#) seed(#) mapmembers ppc]
 nwsbmplot [, options]
 \end{lstlisting}
 
@@ -24,8 +30,11 @@ Option & Meaning\\
 \opt{blocks(\#)} & fit exactly this number of blocks; two numbers, \opt{blocks(\#1 \#2)}, for a two-mode network (blocks of mode 1 and of mode 2)\\
 \opt{maxblocks(\#)} & fit every number of blocks from \opt{minblocks()} to this value (a positive integer; \texttt{maxblocks(0)} is an error, r(198)) and select by ICL; default $\min(10,\text{actors})$ when \opt{blocks()} is not given; two numbers for a two-mode network (all pairs are fitted)\\
 \opt{minblocks(\#)} & smallest number of blocks fitted with \opt{maxblocks()}; default 1; two numbers for a two-mode network\\
-\opt{model(name)} & \opt{bernoulli} (default), \opt{poisson} or \opt{gaussian}\\
-\opt{degreecorrected} & degree-corrected block model; with \opt{model(poisson)}, one-mode and two-mode networks\\
+\opt{model(name)} & \opt{bernoulli} (default), \opt{poisson}, \opt{gaussian}, \opt{zipoisson} or \opt{zigaussian} (zero-inflated, chapter~\ref{ch:zi}); for a multiplex fit one family for all layers or one per layer\\
+\opt{degreecorrected} & degree-corrected block model; with \opt{model(poisson)}, one-mode and two-mode networks, also with covariates\\
+\opt{dynamic} & fit the networks named as waves of a dynamic block model (chapter~\ref{ch:multi})\\
+\opt{fixedparam} & with \opt{dynamic}: the same block parameters in all waves\\
+\opt{selfloops} & multiplex fit: count the diagonal as observed zeros, as \sbmR{} does\\
 \opt{sigma2(\#)} & fix the variance of the Gaussian model; default: one common variance, estimated\\
 \opt{blockvar} & Gaussian model with a variance for every pair of blocks\\
 \opt{icl(type)} & \opt{blockmodels} (default) or \opt{exact}, the exact ICL with conjugate priors of \greed{}\\

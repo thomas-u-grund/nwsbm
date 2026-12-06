@@ -12,14 +12,16 @@ display "seed(2):    ICL " %12.6f e(ICL) ", Q = " e(Q) ", restarts used = " e(re
 log close
 nwwebuse lazega, nwclear
 nwgenerate w = lazega_adv + lazega_cow
+nwwebuse zachary, nwappend
 log using out/misc_errors.txt, text replace
 capture noisily nwsbm zachary_bin, model(gaussian) degreecorrected
 capture noisily nwsbm zachary_bin, greedy
 capture noisily nwsbm zachary_bin, blocks(2) maxblocks(4)
 capture noisily nwsbm zachary_bin, blocks(2 2)
-capture noisily nwsbm zachary_bin, icl(exact) model(poisson)
+capture noisily nwsbm zachary_bin, icl(exact) model(poisson) greedy
 capture noisily nwsbm w, blocks(2)
-capture noisily nwsbm w, model(poisson) blocks(2) covariates(lazega_fr) degreecorrected
+capture noisily nwsbm w, model(zipoisson) blocks(2) degreecorrected
+capture noisily nwsbm w, model(gaussian) blocks(2) covariates(lazega_fr) icl(exact) blockvar
 capture noisily nwsbm w, model(poisson) blocks(2) icl(exact) greedy fast
 log close
 log using out/misc_timing.txt, text replace

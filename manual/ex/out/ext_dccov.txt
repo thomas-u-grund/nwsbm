@@ -1,0 +1,32 @@
+. nwsbm lazega_fr, model(poisson) degreecorrected same(office) absdiff(seniority) blocks(2
+> ) seed(20261120)
+
+Stochastic block model (poisson, degree corrected, directed)Actors   =        71
+Network: lazega_fr                                         Blocks    =         2
+                                                           ICL       =  -1617.07
+                                                       Lower bound J =  -1581.73
+
+Block sizes:
+
+    b1  b2
+r1  30  41
+Block proportions:
+
+        b1      b2
+r1  0.4182  0.5818
+Block connectivity, expected tie value (all covariates 0), from the row block to the colum
+> n block:
+
+        b1      b2
+b1  0.1063  0.0410
+b2  0.0369  0.0899
+
+Covariate coefficients (log scale):
+-----------------------------------------------------------------------------
+             |       Coef.   Std. err.        z     P>|z|[95% conf. interval]
+-------------+---------------------------------------------------------------
+abs_senior~y |    -0.01019     0.00272    -3.75     0.000  -0.01552  -0.00487
+ same_office |     1.23403     0.09674    12.76     0.000   1.04444   1.42363
+-----------------------------------------------------------------------------
+Standard errors are conditional on the estimated block memberships (they do not reflect
+the uncertainty about the blocks).

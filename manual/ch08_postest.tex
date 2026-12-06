@@ -1,7 +1,26 @@
 \chapter{Postestimation and stored results}\label{ch:post}
 
 \section{estat icl and estat blocks}
-\texttt{estat icl} lists the ICL, the lower bound $J$, PL, the entropy $H$ and the number of parameters for every fitted number of blocks (every pair of block numbers for a two-mode network, with the rows labelled ``$Q_1\times Q_2$''), stars the selected row, and returns the table in \texttt{r(table)}. With \opt{icl(exact)} the table holds the exact ICL. \texttt{estat blocks} lists size, proportion and within-block connectivity (for a two-mode network the mean tie value) of the blocks; it returns \texttt{r(blocks)} and, for a two-mode network, \texttt{r(blocks2)}. Both commands need a preceding \texttt{nwsbm} fit; the other \texttt{estat} subcommands are not available. Chapter~\ref{ch:karate} shows both.
+\texttt{estat icl} lists the ICL, the lower bound $J$, PL, the entropy $H$ and the number of parameters for every fitted number of blocks (every pair of block numbers for a two-mode network, with the rows labelled ``$Q_1\times Q_2$''), stars the selected row, and returns the table in \texttt{r(table)}. With \opt{icl(exact)} the table holds the exact ICL. \texttt{estat blocks} lists size, proportion and within-block connectivity (for a two-mode network the mean tie value) of the blocks; it returns \texttt{r(blocks)} and, for a two-mode network, \texttt{r(blocks2)}. Both commands need a preceding \texttt{nwsbm} fit. After a multiplex or dynamic fit \texttt{estat icl} works; \texttt{estat blocks} does not. Chapter~\ref{ch:karate} shows both. The commands of the next section describe how well the fitted model reproduces the network.
+
+\section{Fitted values, simulation, goodness of fit and bootstrap}\label{sec:estatsim}
+\begin{lstlisting}
+estat fitted, generate(name) [replace]
+estat simulate, generate(name) [nsim(#) seed(#) mapmembers replace]
+estat gof [, nsim(#) seed(#) mapmembers ppc]
+estat bootstrap [, reps(#) seed(#) mapmembers restarts(#) level(#)]
+\end{lstlisting}
+\paragraph{estat fitted} stores the expected value of every tie under the fitted model---the membership probabilities times the block parameters, as \texttt{predict()} of \sbmR{}, and with degree correction, covariates and zero inflation the corresponding expected value---as a valued network; \texttt{r(mean)} is its mean. After a multiplex or dynamic fit one network per layer or wave is stored, named \emph{name}\texttt{1}, \emph{name}\texttt{2}, \dots{}
+
+\paragraph{estat simulate} draws \opt{nsim()} networks from the fitted model and stores them as \emph{name} (one draw) or \emph{name}\texttt{\_1}, \emph{name}\texttt{\_2}, \dots{} The blocks are drawn from the estimated block proportions (for a dynamic fit from the fitted Markov chain), or kept at the most probable ones with \opt{mapmembers}; the ties are drawn from the Bernoulli, Poisson, Gaussian, zero-inflated Poisson or zero-inflated Gaussian distribution with the estimated parameters. With degree correction the actor weights are recomputed from the observed network.
+
+\paragraph{estat gof} compares the observed network with \opt{nsim()} (default 100) simulated ones in the mean tie value, the standard deviation and the maximum of the out-strength (and in-strength if directed), the transitivity of the binary network and, if directed, the reciprocity. It lists the observed value, the mean, the standard deviation and the 2.5 and 97.5 percent points of the simulated values and a two-sided Monte Carlo $p$-value; \texttt{r(gof)} holds the table (after a multiplex or dynamic fit \texttt{r(gof1)}, \texttt{r(gof2)}, \dots{} one per layer or wave). The network must have no missing ties. The law-firm friendship network with the three blocks and the office covariate:
+\showlog{ext_estat}
+The mean tie value and the degree spread are reproduced; the reciprocity (and, in the posterior predictive check, the transitivity) is not, since the model treats the two ties of a dyad as independent given the blocks.
+
+\paragraph{estat gof, ppc} is a posterior predictive check. Each replicate draws the memberships from the posterior membership probabilities and then the block parameters from their posterior given that draw (flat priors: Beta(1,1) for the Bernoulli, Gamma(1/2, 0) for the Poisson and the scaled inverse chi-square for the Gaussian variance), and finally a network from the model. The table compares seven network statistics and the Pearson discrepancy of the observed network with those of the replicates and gives posterior predictive $p$-values (the share of replicates at least as large as the observed value; values near 0 or 1 signal misfit); \texttt{r(ppc)} holds it. After fits with degree correction, covariates and zero inflation, and after multiplex fits (one table per layer, \texttt{r(ppc1)}, \dots{}), the parameters have no conjugate posterior: the memberships are drawn from the posterior and the parameters are held at their estimates, which the output says. The check is not available after a dynamic fit.
+
+\paragraph{estat bootstrap} draws \opt{reps()} (default 100) networks from the fitted model, fits the model with the same number of blocks to each (the memberships are estimated afresh, so their uncertainty is part of the variation), matches the blocks to the original ones and lists the bootstrap standard error and the percentile limits of every block parameter and of the block proportions (\texttt{r(se\_pi)}, \texttt{r(lo\_pi)}, \texttt{r(hi\_pi)}, \texttt{r(se\_alpha)}). After a fit with covariates it also lists the bootstrap standard error of every coefficient (\texttt{r(se\_beta)}) next to the conditional one, and after a zero-inflated fit the standard errors of the structural-zero probabilities (\texttt{r(se\_zeroprob)}). The simulation uses the point estimates; it is not a posterior predictive draw. The bootstrap is available after one-mode fits (not after multiplex or dynamic fits); \texttt{estat fitted}, \texttt{simulate} and \texttt{gof} are available after one-mode, multiplex and dynamic fits, all not after two-mode fits.
 
 \section{Memberships}
 \opt{generate(stub)} saves the most probable block in the variable \emph{stub} and the posterior membership probabilities in \emph{stub}\texttt{\_p1}, \emph{stub}\texttt{\_p2}, \dots{} The variable \emph{stub} can be used with \texttt{tabulate}, as in the examples, or as a node attribute in further analyses. Row $i$ of the dataset is actor $i$ of the network. For a two-mode network a dataset row holds the block and the probabilities of its own mode. The command can be repeated after a fit with \texttt{nwsbm, generate(stub)}.
@@ -17,20 +36,26 @@ After a fit \nwsbm{} stores the following in \texttt{e()}.
 \texttt{e(ICL)}, \texttt{e(J)}, \texttt{e(PL)}, \texttt{e(H)} & ICL, lower bound, expected complete-data log likelihood, entropy of the memberships\\
 \texttt{e(npar)} & number of parameters of the selected fit\\
 \texttt{e(directed)}, \texttt{e(n\_missing)} & directed flag; number of pairs with a missing tie\\
-\texttt{e(sigma2)} & variance of the Gaussian model (with \opt{blockvar}: the pooled residual variance)\\
+\texttt{e(sigma2)} & variance of the Gaussian models (with \opt{blockvar}: the pooled residual variance); after a multiplex fit a $1\times L$ matrix of variances (0 for other families)\\
+\texttt{e(layers)}, \texttt{e(waves)} & number of layers (multiplex fit), number of waves (dynamic fit)\\
+\texttt{e(ll)}, \texttt{e(fixedparam)} & dynamic fit: log likelihood; whether \opt{fixedparam} was used\\
 \texttt{e(ICLbm)} & with \opt{icl(exact)}: the criterion of \blockmodels{} of the same fit\\
 \texttt{e(seed)}, \texttt{e(restarts)} & seed and number of random starts used\\
 \texttt{e(ncov)} & number of covariates\\
 \midrule
 \multicolumn{2}{@{}l}{Macros}\\
 \midrule
-\texttt{e(cmd)}, \texttt{e(model)}, \texttt{e(network)} & \texttt{nwsbm}, edge model, name of the network\\
+\texttt{e(cmd)}, \texttt{e(model)}, \texttt{e(network)} & \texttt{nwsbm}, edge model (\texttt{multiplex} or \texttt{dynamic} for those fits), name of the network (the first one)\\
+\texttt{e(networks)}, \texttt{e(layer\_models)} & multiplex and dynamic fits: names of the layers or waves; multiplex: family of every layer\\
 \texttt{e(membership)} & \texttt{SBM} (directed), \texttt{SBM\_sym} (undirected), \texttt{LBM} (two-mode): the names of \blockmodels{}\\
 \texttt{e(degreecorrected)}, \texttt{e(icltype)}, \texttt{e(blockvar)}, \texttt{e(greedy)}, \texttt{e(covariates)} & options used; names of the covariates\\
 \midrule
 \multicolumn{2}{@{}l}{Matrices}\\
 \midrule
 \texttt{e(pi)} & block connectivity from the row block to the column block: tie probability, expected tie value or mean ($Q\times Q$, or $Q_1\times Q_2$); with degree correction the rate that multiplies the degree parameters; with covariates the value at all covariates 0\\
+\texttt{e(zeroprob)} & zero-inflated models: structural-zero probabilities, laid out as \texttt{e(pi)} (which then holds the rates or means of the count part)\\
+\texttt{e(pi1)}, \texttt{e(pi2)}, \dots & multiplex fit: block parameters of every layer; dynamic fit: of every wave\\
+\texttt{e(trans)} & dynamic fit: transition probabilities between blocks (rows: block at $t$)\\
 \texttt{e(alpha)}, \texttt{e(alpha2)} & block proportions (mode 2: \texttt{e(alpha2)})\\
 \texttt{e(blocksize)}, \texttt{e(blocksize2)} & actors by most probable block\\
 \texttt{e(ICLtable)} & one row per fitted $Q$ (or pair of block numbers)\\

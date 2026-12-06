@@ -1,0 +1,31 @@
+\chapter{Multiplex and dynamic networks}\label{ch:multi}
+
+\section{Multiplex networks}\label{sec:multiplex}
+Several one-mode networks on the same actors, all directed or all undirected, are fitted as one \emph{multiplex} model by naming them all:
+\begin{lstlisting}
+nwsbm net1 net2 [net3 ...] [, model(families) blocks(#) maxblocks(#) minblocks(#)
+      selfloops seed(#) restarts(#) generate(stub) replace]
+\end{lstlisting}
+The layers share the blocks of the actors and are independent given the blocks. Every layer has its own matrix of block parameters; for the Gaussian family it also has its own variance. \opt{model()} gives one family for all layers or one family per layer, for example \texttt{model(bernoulli poisson)}. The estimator is the variational EM of the one-network model with the layers added in the lower bound; the ICL is
+\[ \mathrm{ICL}=\mathrm{PL}-\tfrac12\Big[\sum_{\ell}P_\ell\log N_\ell+(Q-1)\log n\Big], \]
+where $P_\ell$ is the number of block parameters of layer $\ell$ (plus one for a Gaussian variance) and $N_\ell$ the number of observed pairs of the layer; $Q$ is chosen by the largest ICL. This is the multiplex model of \sbmR{} with independent layers (\texttt{estimateMultiplexSBM}). As in \sbmR{}, the Poisson constant $\sum\log y_{ij}!$ is not part of the multiplex log likelihood. Self-loops are ignored; \opt{selfloops} counts the diagonal as observed zeros, as \sbmR{} does, which makes the ICL equal to the one of \sbmR{}. A missing tie in a layer is treated as no tie when the starting partitions are computed and is skipped in the likelihood. Degree correction, covariates, \opt{blockvar}, \opt{sigma2()}, \opt{greedy} and \opt{icl(exact)} are not available for a multiplex fit.
+
+\paragraph{Example: three relations in the law firm.} Lazega's firm has an advice, a co-worker and a friendship network on the same 71 lawyers. They share one set of blocks.
+\showlog{ext_multiplex}
+The ICL selects four blocks for the three layers together. The block parameters differ between the layers: the third block has the largest tie probability within the block in all three, and friendship ties are less frequent than advice and co-working ties (the densities of the layers are 0.18, 0.22 and 0.12). \texttt{e(pi1)}, \texttt{e(pi2)}, \dots{} hold the matrices of the layers, \texttt{e(layers)} the number of layers, \texttt{e(layer\_models)} the families, and \texttt{e(sigma2)} a $1\times L$ matrix of variances (0 for the other families). \texttt{estat icl} and \opt{generate()} work as for one network.
+
+\texttt{estat fitted}, \texttt{estat simulate} and \texttt{estat gof} work after a multiplex fit, layer by layer (chapter~\ref{ch:post}); \texttt{estat gof, ppc} also works, with the memberships drawn once per replicate and shared by the layers. The goodness-of-fit table of the block model with four blocks shows what independent layers cannot reproduce:
+\showlog{ext_multiplex_gof}
+The tie density of every layer is reproduced, but the reciprocity and the transitivity of the observed layers are much larger than in the networks simulated from the model, because the model has no dyadic dependence within a layer and treats the layers as independent given the blocks.
+
+\section{Dynamic networks}\label{sec:dynamic}
+Waves of one binary network on the same actors, given in time order, are fitted as a \emph{dynamic} block model with the option \opt{dynamic}:
+\begin{lstlisting}
+nwsbm wave1 wave2 [wave3 ...], dynamic [blocks(#) maxblocks(#) minblocks(#)
+      fixedparam seed(#) restarts(#) generate(stub) replace]
+\end{lstlisting}
+Every actor follows a first-order Markov chain over the blocks, with start distribution $\alpha$ (\texttt{e(alpha)}) and transition matrix $\Gamma$ (\texttt{e(trans)}, rows: block at wave $t$, columns: block at wave $t+1$). Given the blocks of a wave, the tie between two actors is Bernoulli with a probability that depends on the two blocks and on the wave (\texttt{e(pi1)}, \texttt{e(pi2)}, \dots); with \opt{fixedparam} the same matrix holds in all waves. The estimator is the variational EM of Matias and Miele as implemented in the R package \texttt{dynsbm}, and the ICL is the one of its function \texttt{select.dynsbm}. The number of blocks is selected from 2 to 4 unless \opt{blocks()} or \opt{maxblocks()} is given; the default of \opt{restarts()} is 25. \opt{generate(stub)} stores the most probable block of every actor in every wave as \emph{stub}\texttt{1}, \emph{stub}\texttt{2}, \dots{} Missing ties count as no tie. The waves can be directed or undirected, but must have the same actors; the plots of chapter~\ref{ch:plots} and the options for a single network (covariates, degree correction, other edge models) are not available.
+
+\paragraph{Example: friendship at four waves in a school class.} Knecht's data hold the friendship nominations of 26 pupils at four waves.
+\showlog{ext_dynamic}
+Three blocks are selected. All three blocks are stable: between waves an actor stays in its block with a probability of 0.71 to 0.82; the third block is a dense group (a tie probability of 0.80 within the block at the first wave). \texttt{estat fitted} stores the expected tie values of every wave as the networks \emph{name}\texttt{1}, \emph{name}\texttt{2}, \dots{}, with the blocks fixed at the most probable ones of the wave; \texttt{estat simulate} draws the blocks of every actor from the fitted Markov chain, or keeps the most probable ones with \opt{mapmembers}; \texttt{estat gof} tests every wave. \texttt{estat gof, ppc} and \texttt{estat bootstrap} are not available after a dynamic fit.

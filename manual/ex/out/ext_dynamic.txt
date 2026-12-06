@@ -1,0 +1,43 @@
+. nwsbm klas12b_wave1 klas12b_wave2 klas12b_wave3 klas12b_wave4, dynamic maxblocks(3) seed
+> (20261120) generate(dyn) replace
+
+Dynamic stochastic block model, 4 waves (klas12b_wave1 klas12b_wave2 klas12b_wave3 klas12b
+> _wave4), directed
+                                                           Actors    =        26
+                                                           Blocks    =         3
+                                                           ICL       =  -1048.89
+                                                   Log likelihood    =   -990.36
+
+--------------------------------------------------
+      Blocks |         ICL    log lik.  iterations
+-------------+------------------------------------
+         2  |    -1103.33    -1080.24           5
+         3* |    -1048.89     -990.36           4
+--------------------------------------------------
+* selected by the largest ICL
+
+Transition probabilities between blocks (rows: block at t, columns: block at t+1):
+
+        b1      b2      b3
+b1  0.7603  0.1575  0.0822
+b2  0.2024  0.7094  0.0882
+b3  0.0001  0.1795  0.8204
+
+Block parameters (probability of a tie), wave 1:
+
+        b1      b2      b3
+b1  0.1360  0.0000  0.0878
+b2  0.0492  0.4515  0.1372
+b3  0.0244  0.0785  0.7986
+
+. matrix list e(trans), format(%6.3f)
+
+e(trans)[3,3]
+       b1     b2     b3
+b1  0.760  0.158  0.082
+b2  0.202  0.709  0.088
+b3  0.000  0.180  0.820
+
+. estat fitted, generate(dyn_hat) replace
+Expected tie values of the fitted dynamic model stored as the valued networks dyn_hat1 ...
+>  dyn_hat4 (blocks fixed at the most probable ones of every wave).

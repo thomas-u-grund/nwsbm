@@ -1,0 +1,83 @@
+. estat fitted, generate(fr_hat) replace
+Expected tie values of the fitted bernoulli model (membership probabilities times block pa
+> rameters) stored as the valued network fr_hat.
+
+. display "mean expected tie value: " %7.4f r(mean)
+mean expected tie value:  0.1157
+
+. estat simulate, generate(fr_sim) nsim(3) seed(1) replace
+3 network(s) drawn from the fitted bernoulli model (blocks drawn from the estimated propor
+> tions) stored as fr_sim_1 ... fr_sim_3.
+
+. estat gof, nsim(200) seed(1)
+
+Goodness of fit: observed network against 200 networks simulated from the fitted bernoulli
+>  model
+-----------------------------------------------------------------------------
+          Statistic |  Observed Sim. mean   Sim. SD      2.5%     97.5%   P-value
+--------------------+--------------------------------------------------------
+     Mean tie value |    0.1157    0.1190    0.0093    0.1028    0.1400     0.711
+    SD out-strength |    4.6327    4.6846    0.5403    3.6797    5.6735     0.920
+     SD in-strength |    3.4689    3.2790    0.3073    2.6843    3.8572     0.522
+   Max out-strength |   22.0000   22.2650    2.3882   17.0000   27.0000     1.000
+    Max in-strength |   17.0000   16.7550    1.9581   13.0000   21.0000     1.000
+       Transitivity |    0.1863    0.1706    0.0160    0.1395    0.2012     0.338
+        Reciprocity |    0.2574    0.1842    0.0225    0.1421    0.2263     0.005
+-----------------------------------------------------------------------------
+P-value: share of simulated statistics at least as far from their mean as the observed one
+>  (Monte Carlo, two-sided).
+
+. estat gof, ppc nsim(200) seed(1)
+
+Posterior predictive check: observed network against 200 replicates (memberships and param
+> eters drawn from the posterior)
+-----------------------------------------------------------------------------
+          Statistic |  Observed Rep. mean   Rep. SD      2.5%     97.5%       PPP
+--------------------+--------------------------------------------------------
+     Mean tie value |    0.1157    0.1156    0.0053    0.1052    0.1264     0.517
+    SD out-strength |    4.6327    4.2250    0.3759    3.3956    4.9644     0.144
+     SD in-strength |    3.4689    2.9877    0.2608    2.5316    3.5409     0.055
+   Max out-strength |   22.0000   21.4500    2.2118   17.0000   25.0000     0.493
+    Max in-strength |   17.0000   15.8850    1.7253   13.0000   20.0000     0.318
+       Transitivity |    0.1863    0.1561    0.0105    0.1345    0.1751     0.005
+        Reciprocity |    0.2574    0.1753    0.0236    0.1308    0.2184     0.005
+Pearson discrepancy | 4888.8177 4987.1556  263.5142 4462.9727 5485.2590     0.627
+-----------------------------------------------------------------------------
+PPP: posterior predictive p-value, share of replicates with a statistic at least as large
+> as the observed one (values near 0 or 1 signal misfit).
+Memberships are drawn from the posterior; the parameters are held at their estimates (no c
+> onjugate posterior for this model).
+Pearson discrepancy: sum of squared Pearson residuals given the drawn memberships and para
+> meters, observed network against replicate.
+
+. estat bootstrap, reps(50) seed(1)
+
+Parametric bootstrap of the block parameters (50 networks drawn from the fitted model, 3 b
+> locks refitted each time, blocks matched to the original ones)
+-----------------------------------------------------------
+    Parameter |   Estimate   Boot. SE [95% lower     upper]
+--------------+--------------------------------------------
+      pi[1,1] |     0.0905     0.0138     0.0686     0.1228
+      pi[1,2] |     0.0162     0.0041     0.0090     0.0243
+      pi[1,3] |     0.0506     0.0081     0.0375     0.0642
+      pi[2,1] |     0.0130     0.0037     0.0077     0.0210
+      pi[2,2] |     0.0548     0.0090     0.0440     0.0757
+      pi[2,3] |     0.0526     0.0122     0.0347     0.0776
+      pi[3,1] |     0.0930     0.0146     0.0680     0.1284
+      pi[3,2] |     0.1072     0.0160     0.0843     0.1435
+      pi[3,3] |     0.1367     0.0243     0.1034     0.1963
+     alpha[1] |     0.3512     0.0606
+     alpha[2] |     0.4351     0.0720
+     alpha[3] |     0.2137     0.0528
+-----------------------------------------------------------
+
+Covariate coefficients
+-----------------------------------------------------------------------
+              |      Coef.   Boot. SE   Cond. SE [95% lower     upper]
+--------------+--------------------------------------------------------
+  same_office |    1.28300    0.11082    0.10553    1.03953    1.49218
+-----------------------------------------------------------------------
+Boot. SE: parametric bootstrap with the memberships redrawn and the blocks refitted; Cond.
+>  SE: standard error given the estimated blocks (as in the fit).
+The standard errors include the uncertainty about the memberships; the percentile limits a
+> re those of the replicates.

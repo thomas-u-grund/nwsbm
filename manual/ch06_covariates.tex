@@ -13,7 +13,20 @@ The coefficients are on the logit scale. Two lawyers in the same office have the
 \section{Standard errors and their meaning}
 The standard errors are the square roots of the diagonal of the inverse information matrix of the coefficients, with the block parameters profiled out, at the estimated memberships. They are conditional on the memberships: they do not reflect the uncertainty about which actor belongs to which block. They are checked against the standard errors of \texttt{logit}, \texttt{poisson} and \texttt{regress} for one block (chapter~\ref{ch:val}).
 
+\section{Covariates with degree correction}
+With \opt{degreecorrected} and \opt{model(poisson)} the covariates enter the degree-corrected model: the expected tie is $\theta_i\theta_j\pi_{ql}\exp(x_{ij}'\beta)$ (chapter~\ref{ch:model}), for one-mode and for two-mode networks (where rows and columns have their own weights). The standard errors are conditional on the memberships and on the actor weights. For one block the fit equals a Poisson regression with sender and receiver effects (\texttt{glm}) in the coefficient and the log likelihood to $10^{-7}$. The Bernoulli and Gaussian families have no degree correction, so there is nothing to combine.
+\showlog{ext_dccov}
+Two lawyers of the same office have a friendship tie rate multiplied by $\exp(1.23)=3.4$, and a year of difference in seniority lowers it by 1 percent, with the actor weights taking over the lawyers' different overall activity.
+
+\section{Exact ICL with covariates}
+For \opt{model(gaussian)} with one common variance and covariates (one-mode networks, no missing ties) \opt{icl(exact)} is available: given the partition the model is a linear regression on the block-cell indicators and the covariates, and the integral over block means, coefficients and variance is closed (section~\ref{sec:icl}).
+\showlog{ext_exactcov}
+For the Bernoulli and the Poisson model with covariates \opt{icl(exact)} is not available: the integral has no closed form and an approximation would not be the exact criterion.
+
+\section{Bootstrap standard errors}
+After a fit with covariates \texttt{estat bootstrap} (chapter~\ref{ch:post}) also lists a parametric-bootstrap standard error of every coefficient, next to the conditional one; in contrast to the latter it includes the uncertainty about the blocks.
+
 \section{Differences from R, computing time and memory}
-The covariate models of the R packages treat missing ties of Bernoulli and Poisson networks as zeros; \nwsbm{} leaves them out (chapter~\ref{ch:model}). Degree correction, \opt{blockvar} and \opt{icl(exact)} are not available with covariates.
+The covariate models of the R packages treat missing ties of Bernoulli and Poisson networks as zeros; \nwsbm{} leaves them out (chapter~\ref{ch:model}). \opt{blockvar} is not available with covariates; degree correction and \opt{icl(exact)} are available in the cases described in the next sections.
 
 With covariates the plugin holds dense $n\times n$ matrices, about $8(3+p+3T)n^2$ bytes for $p$ covariates and $T$ threads. The Poisson and Gaussian models need $O(n^2Q)$ operations per sweep; the Bernoulli model needs $O(n^2Q^2)$ and is the slowest. A note is shown when the number of cells exceeds one million, and networks with more than about 3000 actors (more than nine million cells) are refused. The default number of random starts of the Bernoulli covariate model is at most four.

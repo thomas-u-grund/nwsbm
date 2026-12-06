@@ -11,11 +11,12 @@ blocks() and maxblocks() cannot be combined
 invalid syntax
 
 . capture noisily nwsbm zachary_bin, blocks(2 2)
-Network zachary_bin not found
+blocks(#1 #2), maxblocks(#1 #2) and minblocks(#1 #2) (row and column blocks) are for
+two-mode networks; zachary_bin is one-mode.
+invalid syntax
 
-. capture noisily nwsbm zachary_bin, icl(exact) model(poisson)
-icl(exact) is available for model(bernoulli) (one-mode networks) and for model(poisson)
-with degreecorrected (the models of R greed).
+. capture noisily nwsbm zachary_bin, icl(exact) model(poisson) greedy
+greedy is available for model(bernoulli) and for model(poisson) with degreecorrected.
 invalid syntax
 
 . capture noisily nwsbm w, blocks(2)
@@ -23,8 +24,15 @@ model(bernoulli) needs ties that are 0 or 1; w has other values. Use model(poiss
 (counts) or model(gaussian), or dichotomise it with nwreplace.
 invalid syntax
 
-. capture noisily nwsbm w, model(poisson) blocks(2) covariates(lazega_fr) degreecorrected
-degreecorrected cannot be combined with covariates
+. capture noisily nwsbm w, model(zipoisson) blocks(2) degreecorrected
+model(zipoisson) and model(zigaussian) do not take degreecorrected, blockvar,
+covariates(), absdiff(), same(), signeddiff(), greedy, icl(exact) or sigma2().
+invalid syntax
+
+. capture noisily nwsbm w, model(gaussian) blocks(2) covariates(lazega_fr) icl(exact) bloc
+> kvar
+icl(exact) with model(gaussian) is available for one common estimated variance (not with
+blockvar or sigma2()).
 invalid syntax
 
 . capture noisily nwsbm w, model(poisson) blocks(2) icl(exact) greedy fast

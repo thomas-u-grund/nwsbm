@@ -1,0 +1,27 @@
+\chapter{Zero-inflated models}\label{ch:zi}
+
+Count networks often have more zeros than a Poisson distribution allows: some pairs of actors cannot or do not interact at all, others interact at a rate. \opt{model(zipoisson)} and \opt{model(zigaussian)} fit zero-inflated block models to one-mode and to two-mode networks.
+
+\section{The models}
+Let $Z_i=q$ and $Z_j=l$ be the blocks of the two actors. With probability $z_{ql}$ the tie is a \emph{structural zero}; otherwise it is drawn from the count part:
+\begin{center}
+\begin{tabular}{@{}p{0.2\textwidth}p{0.4\textwidth}p{0.32\textwidth}@{}}
+\toprule
+\opt{model()} & distribution of $y_{ij}$ & stored in\\
+\midrule
+\opt{zipoisson} & $0$ with probability $z_{ql}$, else Poisson with rate $\lambda_{ql}$ & \texttt{e(zeroprob)} ($z$), \texttt{e(pi)} ($\lambda$)\\
+\opt{zigaussian} & $0$ with probability $z_{ql}$, else normal with mean $\mu_{ql}$ and variance $\sigma^2$ & \texttt{e(zeroprob)}, \texttt{e(pi)} ($\mu$), \texttt{e(sigma2)}\\
+\bottomrule
+\end{tabular}
+\end{center}
+For an undirected network both matrices are symmetric. Because a zero can come from either part, the zero-inflated Poisson distribution is not a Poisson distribution with a smaller rate: the mean of the tie is $(1-z_{ql})\lambda_{ql}$ and its variance exceeds the mean when $z_{ql}>0$. The Gaussian model of ties that are real values with many exact zeros is the analogue for continuous ties; the variance is common to all pairs of blocks. The fit is the variational EM of the other models with an inner EM for the two parameters of every pair of blocks; the ICL counts two parameters per pair of blocks (and one more for the variance of the Gaussian version). Missing ties are skipped in the likelihood. Two-mode networks are fitted in the same way with a $Q_1\times Q_2$ matrix for each parameter.
+
+The models are not available together with \opt{degreecorrected}, \opt{blockvar}, covariates, \opt{sigma2()}, \opt{greedy} or \opt{icl(exact)}. The R packages have no zero-inflated block model; the verification is described in chapter~\ref{ch:val}.
+
+\section{Example: three relations added up}
+Adding the advice, co-worker and friendship ties of the law firm gives a count from 0 to 3 for every ordered pair of lawyers. A Poisson block model and a zero-inflated Poisson block model are compared by the ICL:
+\showlog{ext_zi}
+The zero-inflated model has the larger ICL ($-4432.46$ against $-4607.31$) at four blocks, the largest number fitted here; the Poisson model with five blocks reaches $-4581.10$ (chapter~\ref{ch:est}), still far below. In the structural-zero matrix, pairs of lawyers within the first, second and fourth block are almost never structural zeros (0.00 to 0.03), whereas pairs of blocks one and two have a probability of a structural zero of 0.79 and 0.83, and the third block has a probability of 0.51 even within itself. The rate of the Poisson part is between 0.7 and 1.7 in all pairs of blocks, so the blocks differ mainly in whether pairs interact at all, not in how intensely they do.
+
+\section{Postestimation}
+All \texttt{estat} commands of chapter~\ref{ch:post} work after a zero-inflated fit except that \texttt{estat blocks} describes the connectivity by the rate (or mean) matrix. \texttt{estat fitted} stores the expected tie values $(1-z_{ql})\lambda_{ql}$, \texttt{estat simulate} draws the structural zeros and the counts, and \texttt{estat bootstrap} also lists the bootstrap standard errors of the structural-zero probabilities (\texttt{r(se\_zeroprob)}).

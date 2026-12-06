@@ -1,0 +1,5 @@
+. nwsbm ties3, model(gaussian) blocks(2) seed(20261120) same(office) icl(exact) nodisplay
+
+. display "exact ICL with the covariate: " %10.2f e(ICL) "; coefficient of same_office: "
+> %6.3f el(e(beta), 1, 1)
+exact ICL with the covariate:   -5973.85; coefficient of same_office:  0.537
