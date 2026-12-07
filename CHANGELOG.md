@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.1] - 2026-12-07
+
+### Fixed
+- The package file lists all source files of the plugin. Before, `net install` did not deliver `sbm_dyn.inc` and `sbm_multi.inc`, so building the plugin on your own computer from the installed files failed. No results change.
+
 ## [1.2.0] - 2026-12-06
 
 Summary: nwsbm now fits multiplex and dynamic block models, zero-inflated Poisson and Gaussian block models (one-mode and two-mode), degree correction with covariates (also two-mode), and has `icl(exact)` for the Poisson and Gaussian models, a parametric bootstrap, simulation, fitted values and goodness-of-fit and posterior predictive checks after almost all fits.

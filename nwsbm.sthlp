@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.2.0  06dec2026 author: Thomas Grund}{...}
+{* *! version 1.2.1  07dec2026 author: Thomas Grund}{...}
 
 
 {title:Title}
@@ -251,4 +251,4 @@ Thomas U. Grund, RWTH Aachen University{break}
 {help nwsbmplot}, {help nwset}, {help nwrandom}
 
 {hline}
-{pstd}{it:nwsbm version 1.2.0, 6 December 2026}{p_end}{* nwversion}
+{pstd}{it:nwsbm version 1.2.1, 7 December 2026}{p_end}{* nwversion}
