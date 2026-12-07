@@ -1,4 +1,4 @@
-*! version 1.2.1  07dec2026 nwsbmplot
+*! version 1.3.0  07dec2026 nwsbmplot
 * Copyright (C) 2026 Thomas U. Grund. Part of nwsbm; GNU GPL-3 (see LICENSE).
 capture program drop nwsbmplot
 program nwsbmplot

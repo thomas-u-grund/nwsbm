@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.3.0] - 2026-12-07
+
+Summary: the multiplex model gets the Gaussian variance structures and the dependent-layers model of R `sbm`: `blockvar`, `commonvar` and `dependent`. nwsbm now covers 24 of the 28 model configurations of R `sbm` 1.0.0.
+
+### Results that change
+
+None for any fit that ran under 1.2.1 with positive block means, and none for the new options, which are opt-in. Fixed-seed fits of one-mode (Bernoulli, Poisson, Gaussian, block variances), two-mode, covariate and multiplex models (13 networks, 780 numbers: ICL, J, PL, H and the number of parameters at every Q) are bit-identical to 1.2.1 (`dev/identity_run.do`). One correction: in a multiplex fit with a Gaussian layer the block means were clamped to at least 1e-9 (the clamp of the Bernoulli and Poisson families), so a Gaussian layer with a negative block mean gave wrong means, variances and ICL; Gaussian block means are no longer clamped. Gaussian multiplex fits whose block means are all positive are unchanged.
+
+### Added
+- `nwsbm net1 net2 ..., model(gaussian ...) blockvar`: every Gaussian layer gets a variance for every pair of blocks (R `sbm` `estimateMultiplexSBM`, which goes through GREMLINS), `e(sigma2_1)`, `e(sigma2_2)`, ...; the default (one variance per layer) is unchanged. Equal to R: same Q, ARI 1, ICL equal to a relative 4e-8 at the selected Q on four fixtures (two and three Gaussian layers, undirected and directed, Gaussian with Bernoulli), block means and variances within 5e-5 (test `cscripts/test_nwsbm_multigauss.do`, reference `dev/ref_multiplex_gauss.R`).
+- `commonvar`: one Gaussian variance for all layers, estimated from the pooled residual sum of squares (the model `BM_gaussian_multivariate_independent_homoscedastic` of R `blockmodels`, with its ICL and its clamping of the memberships). Same Q, ARI 1, ICL equal to a relative 4e-8 on three fixtures, means and variance within 5e-5 (same test).
+- `dependent`: layers that are not independent given the blocks, as R `sbm` `estimateMultiplexSBM(dependent = TRUE)`: exactly two Bernoulli layers (four joint tie patterns per pair of blocks, `e(pi00)`, `e(pi01)`, `e(pi10)`, `e(pi11)`) or any number of Gaussian layers (mean vector per pair of blocks and one covariance matrix `e(Sigma)`); undirected and directed. Same Q, ARI 1, ICL equal to a relative 4e-8 at the selected Q on six fixtures (two Bernoulli layers undirected and directed; two and three Gaussian layers undirected and directed; n = 60 to 90, Q = 2 or 3), block probabilities and means within 5e-5, covariance matrix within 1e-5 relative (test `cscripts/test_nwsbm_multidep.do`, reference `dev/ref_multidep.R`). As in R, a missing tie counts as 0 and as observed; `estat fitted`, `simulate`, `gof` and `bootstrap` stop with an error after a dependent fit. Needs the rebuilt plugin (code 22, new source file `native/sbm_multidep.inc`; the plugin protocol is 6).
+- With `blockvar`, `commonvar` and `dependent` the diagonal of the layers is left out of the data unless `selfloops` is given (see GOTCHA.md on the option `selfloops` of the older multiplex fits).
+
 ## [1.2.1] - 2026-12-07
 
 ### Fixed
