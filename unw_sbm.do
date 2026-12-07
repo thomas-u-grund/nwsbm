@@ -90,7 +90,7 @@ real scalar SbmNativeAvailable()
 	return(fileexists(p))
 }
 
-real scalar SBM_PROTOCOL_NEEDED() return(5)
+real scalar SBM_PROTOCOL_NEEDED() return(6)
 
 class SbmNat {
 	real scalar isopen, L
@@ -894,7 +894,7 @@ real matrix SbmBoot(real scalar reps, real scalar directed, real scalar model, r
 
 // Multiplex model: ys is a rowvector of L (n x n) matrices given as the horizontal join (n x nL); models: 0/1/2 per layer. Sets __nwsbm_tau and the Stata
 // matrices <tab> (Q ICL J PL H npar), <pre>1 ... <pre>L (block parameters of the layers), <pre>s2 (1 x L variances), <alpha>, <size> of the selected Q.
-real scalar SbmMultiFit(real matrix ycat, real scalar directed, real scalar loops, real rowvector models, real scalar qmin, real scalar qmax, real scalar seed, real scalar restarts,
+real scalar SbmMultiFit(real matrix ycat, real scalar directed, real scalar loops, real scalar bvar, real scalar cvar, real rowvector models, real scalar qmin, real scalar qmax, real scalar seed, real scalar restarts,
 	string scalar tabname, string scalar pre, string scalar alphaname, string scalar sizename)
 {
 	class SbmNat scalar nat
@@ -906,10 +906,10 @@ real scalar SbmMultiFit(real matrix ycat, real scalar directed, real scalar loop
 
 	n = rows(ycat)
 	L = cols(ycat) / n
-	blob = (SBM_PROTOCOL_NEEDED() \ n \ directed \ L \ qmin \ qmax \ seed \ restarts \ loops \ models')
+	blob = (SBM_PROTOCOL_NEEDED() \ n \ directed \ L \ qmin \ qmax \ seed \ restarts \ (loops + 2 * bvar + 4 * cvar) \ models')
 	for (l = 1; l <= L; l++) blob = blob \ vec(ycat[., ((l - 1) * n + 1)..(l * n)]')
 	tot = 0
-	for (q = qmin; q <= qmax; q++) tot = tot + 6 + n * q + L * (q * q + 1) + q
+	for (q = qmin; q <= qmax; q++) tot = tot + 6 + n * q + L * (q * q + (bvar ? q * q : 0) + 1) + q
 	nat.open()
 	out = nat.runraw(blob, tot, 20)
 	nat.close()
@@ -932,13 +932,17 @@ real scalar SbmMultiFit(real matrix ycat, real scalar directed, real scalar loop
 			s2v = J(1, L, .)
 			for (l = 1; l <= L; l++) {
 				st_matrix(pre + strofreal(l), colshape(out[(off + 1)::(off + q * q)], q))
+				if (bvar) {
+					st_matrix(pre + "sb" + strofreal(l), colshape(out[(off + q * q + 1)::(off + 2 * q * q)], q))
+					off = off + q * q
+				}
 				s2v[l] = out[off + q * q + 1]
 				off = off + q * q + 1
 			}
 			alv = out[(off + 1)::(off + q)]'
 			off = off + q
 		}
-		else off = off + L * (q * q + 1) + q
+		else off = off + L * (q * q + (bvar ? q * q : 0) + 1) + q
 	}
 	qq = tab[best, 1]
 	__nwsbm_tau = tau
@@ -1327,6 +1331,7 @@ real matrix SbmMultiSim(real scalar l, real colvector z, real scalar fam, real s
 	mu = st_matrix("e(pi" + strofreal(l) + ")")[z, z]
 	if (fam == 0) y = (runiform(n, n) :< mu)
 	else if (fam == 1) y = rpoisson(1, 1, mu)
+	else if (st_global("e(blockvar)") == "yes") y = rnormal(1, 1, mu, sqrt(st_matrix("e(sigma2_" + strofreal(l) + ")")[z, z]))
 	else y = rnormal(1, 1, mu, sqrt(st_matrix("e(sigma2)")[l]))
 	_diag(y, 0)
 	if (!dir) y = uppertriangle(y, 0) + uppertriangle(y, 0)'
@@ -1482,7 +1487,8 @@ real rowvector SbmPPCl(real matrix y, real scalar l, real colvector z, real scal
 		yr = rpoisson(1, 1, mu)
 	}
 	else {
-		vv = J(n, n, st_matrix("e(sigma2)")[l])
+		if (st_global("e(blockvar)") == "yes") vv = st_matrix("e(sigma2_" + strofreal(l) + ")")[z, z]
+		else vv = J(n, n, st_matrix("e(sigma2)")[l])
 		yr = rnormal(1, 1, mu, sqrt(vv))
 	}
 	_diag(yr, 0)

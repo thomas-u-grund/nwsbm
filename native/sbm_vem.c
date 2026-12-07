@@ -39,7 +39,7 @@
 #include <unistd.h>
 #endif
 
-#define SBM_PROTOCOL 5
+#define SBM_PROTOCOL 6
 #define HDR 17
 #define MAXCOV 32
 #define TOL_P 1e-1

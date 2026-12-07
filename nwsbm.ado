@@ -26,13 +26,21 @@ program nwsbm, eclass
 		exit
 	}
 	syntax anything(name=netname) [, BLOCKs(numlist integer >=1 max=2) MAXBlocks(numlist integer >=0 max=2) MINBlocks(numlist integer >=1 max=2) ///
-		MODel(string) DYNamic FIXEDparam SELFloops DEGREEcorrected SIGma2(real -1) SEED(string) RESTarts(integer -999) THReads(integer 0) FAST GREEDY BLOCKVar ICL(string) COVariates(string) ABSDiff(string) SAMe(string) SIGNeddiff(string) ORDERblocks GENerate(string) replace noDISplay]
+		MODel(string) DYNamic FIXEDparam SELFloops DEGREEcorrected SIGma2(real -1) SEED(string) RESTarts(integer -999) THReads(integer 0) FAST GREEDY BLOCKVar COMMONvar DEPendent ICL(string) COVariates(string) ABSDiff(string) SAMe(string) SIGNeddiff(string) ORDERblocks GENerate(string) replace noDISplay]
+	if "`commonvar'" != "" & `: word count `netname'' < 2 {
+		di as error "commonvar needs a multiplex fit (several networks)"
+		exit 198
+	}
+	if "`dependent'" != "" & `: word count `netname'' < 2 {
+		di as error "dependent needs a multiplex fit (several networks)"
+		exit 198
+	}
 	if "`dynamic'`fixedparam'" != "" {
 		if "`dynamic'" == "" {
 			di as error "fixedparam needs the option dynamic"
 			exit 198
 		}
-		if `: word count `netname'' < 2 | "`degreecorrected'`greedy'`blockvar'`covariates'`absdiff'`same'`signed'`fast'`selfloops'`orderblocks'" != "" | "`icl'" == "exact" | `sigma2' != -1 | ("`model'" != "" & "`model'" != "bernoulli") {
+		if `: word count `netname'' < 2 | "`degreecorrected'`greedy'`blockvar'`commonvar'`dependent'`covariates'`absdiff'`same'`signed'`fast'`selfloops'`orderblocks'" != "" | "`icl'" == "exact" | `sigma2' != -1 | ("`model'" != "" & "`model'" != "bernoulli") {
 			di as error "{p 0 0 2}dynamic needs two or more binary networks (the waves, in time order) and takes only blocks(), maxblocks(), minblocks(), fixedparam, seed(), restarts(), generate() and replace.{p_end}"
 			exit 198
 		}
@@ -40,11 +48,11 @@ program nwsbm, eclass
 		exit
 	}
 	if `: word count `netname'' > 1 {
-		if "`degreecorrected'`greedy'`blockvar'`covariates'`absdiff'`same'`signed'`fast'" != "" | "`icl'" == "exact" | `sigma2' != -1 {
-			di as error "{p 0 0 2}a multiplex fit (several networks) does not take degreecorrected, greedy, blockvar, covariates(), absdiff(), same(), signed, fast, sigma2() or icl(exact).{p_end}"
+		if "`degreecorrected'`greedy'`covariates'`absdiff'`same'`signed'`fast'" != "" | "`icl'" == "exact" | `sigma2' != -1 {
+			di as error "{p 0 0 2}a multiplex fit (several networks) does not take degreecorrected, greedy, covariates(), absdiff(), same(), signed, fast, sigma2() or icl(exact).{p_end}"
 			exit 198
 		}
-		_nwsbm_multiplex `netname', blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') model(`model') seed(`seed') restarts(`restarts') generate(`generate') `replace' `orderblocks' `selfloops'
+		_nwsbm_multiplex `netname', blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') model(`model') seed(`seed') restarts(`restarts') generate(`generate') `replace' `orderblocks' `selfloops' `blockvar' `commonvar' `dependent'
 		exit
 	}
 	local __nb : word count `blocks'
@@ -592,9 +600,11 @@ end
 * multiplex fit: several networks (layers) on the same actors, shared blocks, one block parameter matrix per layer
 capture program drop _nwsbm_multiplex
 program _nwsbm_multiplex, eclass
-	syntax anything(name=nets), [BLOCKs(string) MAXBlocks(string) MINBlocks(string) MODel(string) SEED(string) RESTarts(integer -999) GENerate(string) replace ORDERblocks SELFloops]
+	syntax anything(name=nets), [BLOCKs(string) MAXBlocks(string) MINBlocks(string) MODel(string) SEED(string) RESTarts(integer -999) GENerate(string) replace ORDERblocks SELFloops BLOCKVar COMMONvar DEPendent]
 	_nwsbm_libcheck
 	set more off
+	* _nwsyntax (core) overwrites the local selfloops with a property of the network, so keep what the user typed
+	local userloops = ("`selfloops'" == "selfloops")
 	local L : word count `nets'
 	if "`model'" == "" {
 		forvalues l = 1/`L' {
@@ -619,6 +629,22 @@ program _nwsbm_multiplex, eclass
 			exit 198
 		}
 		local mnum "`mnum' `=cond("`m'" == "bernoulli", 0, cond("`m'" == "poisson", 1, 2))'"
+	}
+	local nga = 0
+	foreach m of local model {
+		if "`m'" == "gaussian" local ++nga
+	}
+	if "`blockvar'" != "" & `nga' == 0 {
+		di as error "blockvar needs at least one layer with model(gaussian)"
+		exit 198
+	}
+	if "`commonvar'" != "" & `nga' != `L' {
+		di as error "commonvar needs model(gaussian) for all layers"
+		exit 198
+	}
+	if "`blockvar'" != "" & "`commonvar'" != "" {
+		di as error "blockvar and commonvar cannot be combined"
+		exit 198
 	}
 	if "`seed'" == "" local seed 0
 	local qmin = 1
@@ -676,9 +702,11 @@ program _nwsbm_multiplex, eclass
 	forvalues l = 1/`L' {
 		capture mata: mata drop __nwsbm_l`l'
 	}
+	* the diagonal: the fits without the newer options count it as observed zeros (as before); with blockvar, commonvar or dependent it is left out unless selfloops is given
+	local loopsflag = cond("`blockvar'`commonvar'`dependent'" == "", 1, `userloops')
 	local models_mat ""
 	tempname TAB AL BS
-	capture noisily mata: (void) SbmMultiFit(__nwsbm_ycat, `dirn', `=("`selfloops'" != "")', (`=subinstr(trim("`mnum'"), " ", ",", .)'), `qmin', `qmax', `seed', `restarts', "`TAB'", "__nwsbm_pi", "`AL'", "`BS'")
+	capture noisily mata: (void) SbmMultiFit(__nwsbm_ycat, `dirn', `loopsflag', `=("`blockvar'" != "")', `=("`commonvar'" != "")', (`=subinstr(trim("`mnum'"), " ", ",", .)'), `qmin', `qmax', `seed', `restarts', "`TAB'", "__nwsbm_pi", "`AL'", "`BS'")
 	local __rc = _rc
 	capture mata: mata drop __nwsbm_ycat
 	if `__rc' exit `__rc'
@@ -692,6 +720,14 @@ program _nwsbm_multiplex, eclass
 	tempname S2
 	matrix `S2' = __nwsbm_pis2
 	capture matrix drop __nwsbm_pis2
+	local Sb ""
+	if "`blockvar'" != "" {
+		forvalues l = 1/`L' {
+			tempname Sb`l'
+			capture matrix `Sb`l'' = __nwsbm_pisb`l'
+			capture matrix drop __nwsbm_pisb`l'
+		}
+	}
 	forvalues l = 1/`L' {
 		tempname P`l'
 		matrix `P`l'' = __nwsbm_pi`l'
@@ -731,12 +767,18 @@ program _nwsbm_multiplex, eclass
 	ereturn local network "`first'"
 	ereturn local networks "`nets'"
 	ereturn local icltype "blockmodels"
-	ereturn local blockvar "no"
+	ereturn local blockvar = cond("`blockvar'" != "", "yes", "no")
+	ereturn local commonvar = cond("`commonvar'" != "", "yes", "no")
 	ereturn local greedy "no"
 	ereturn local degreecorrected "no"
 	ereturn local membership = cond(`dirn', "SBM", "SBM_sym")
 	forvalues l = 1/`L' {
 		ereturn matrix pi`l' = `P`l''
+		if "`blockvar'" != "" {
+			matrix rownames `Sb`l'' = `bn'
+			matrix colnames `Sb`l'' = `bn'
+			ereturn matrix sigma2_`l' = `Sb`l''
+		}
 	}
 	ereturn matrix sigma2 = `S2'
 	ereturn matrix alpha = `AL'
@@ -751,6 +793,8 @@ program _nwsbm_display_multi
 	di
 	di as text "Multiplex stochastic block model, " as result e(layers) as text " layers (" as result "`e(networks)'" as text "), " as result cond(e(directed), "directed", "undirected")
 	di as text "Families: " as result "`e(layer_models)'" as text _col(60) "Actors" _col(70) "= " as result %9.0g e(N)
+	if "`e(blockvar)'" == "yes" di as text "Gaussian variance: one for every pair of blocks and layer"
+	if "`e(commonvar)'" == "yes" di as text "Gaussian variance: one for all layers" as text _col(60) "Variance" _col(70) "= " as result %9.4g el(e(sigma2), 1, 1)
 	di as text _col(60) "Blocks" _col(70) "= " as result %9.0g e(Q)
 	di as text _col(60) "ICL" _col(70) "= " as result %9.2f e(ICL)
 	di as text _col(56) "Lower bound J" _col(70) "= " as result %9.2f e(J)
