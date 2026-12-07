@@ -722,8 +722,8 @@ program _nwsbm_multiplex, eclass
 	forvalues l = 1/`L' {
 		capture mata: mata drop __nwsbm_l`l'
 	}
-	* the diagonal: the fits without the newer options count it as observed zeros (as before); with blockvar, commonvar or dependent it is left out unless selfloops is given
-	local loopsflag = cond("`blockvar'`commonvar'`dependent'" == "", 1, `userloops')
+	* the diagonal is left out unless selfloops is given
+	local loopsflag = `userloops'
 	if "`dependent'" != "" {
 		_nwsbm_multidep, nets(`nets') n0(`n0') dirn(`dirn') kind(`depkind') qmin(`qmin') qmax(`qmax') seed(`seed') restarts(`restarts') generate(`generate') `replace' models(`model')
 		exit
