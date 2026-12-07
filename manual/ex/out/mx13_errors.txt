@@ -1,0 +1,19 @@
+. capture nwsbm g1 g2, model(gaussian) blockvar commonvar blocks(2)
+
+. display "blockvar with commonvar: r(" _rc ")"
+blockvar with commonvar: r(198)
+
+. capture nwsbm g1 g2, model(gaussian) dependent blockvar blocks(2)
+
+. display "dependent with blockvar: r(" _rc ")"
+dependent with blockvar: r(198)
+
+. capture nwsbm g1 g2, model(gaussian) dependent selfloops blocks(2)
+
+. display "dependent with selfloops: r(" _rc ")"
+dependent with selfloops: r(198)
+
+. capture nwsbm l1 l2 g1, model(bernoulli bernoulli gaussian) dependent blocks(2)
+
+. display "dependent, mixed families: r(" _rc ")"
+dependent, mixed families: r(198)

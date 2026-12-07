@@ -22,7 +22,7 @@ Block variances & planted values and empirical block statistics & planted blocks
 \end{tabular}
 \end{center}
 
-\paragraph{Models of version 1.2.} The multiplex and dynamic models have R counterparts; the other additions have none, and they were verified by independent computations: maximum-likelihood fits at the planted partition and with one block, \texttt{glm}, exact enumeration over all partitions of a network with 8 actors, a numerical integration, and simulation.
+\paragraph{Multiplex, dynamic and further models.} The multiplex and dynamic models have R counterparts; the other additions have none, and they were verified by independent computations: maximum-likelihood fits at the planted partition and with one block, \texttt{glm}, exact enumeration over all partitions of a network with 8 actors, a numerical integration, and simulation.
 \begin{center}
 \small
 \begin{tabular}{p{0.28\textwidth}p{0.18\textwidth}p{0.44\textwidth}}
@@ -43,6 +43,21 @@ Degree correction with covariates, one-mode and two-mode & \texttt{glm} with sen
 \bottomrule
 \end{tabular}
 \end{center}
+
+\paragraph{Multiplex models with Gaussian variance structures and dependent layers.} These models have R counterparts in \sbmR{} (\texttt{estimateMultiplexSBM}). The ICL is equal to a relative $4\cdot10^{-8}$ at the selected number of blocks in every comparison.
+\begin{center}
+\small
+\begin{tabular}{p{0.28\textwidth}p{0.18\textwidth}p{0.44\textwidth}}
+\toprule
+Model & Reference & Result recorded\\
+\midrule
+Gaussian layers with \opt{blockvar} (4 networks: two and three layers, undirected and directed, Gaussian with Bernoulli) & \sbmR{}, \opt{estimateMultiplexSBM} (through \texttt{GREMLINS}) & same number of blocks, ARI 1, ICL equal to a relative $4\cdot10^{-8}$, block means and variances within $5\cdot10^{-5}$\\
+Gaussian layers with \opt{commonvar} (3 networks) & \blockmodels{}, homoscedastic multivariate Gaussian model & same number of blocks, ARI 1, ICL equal to a relative $4\cdot10^{-8}$, means and variance within $5\cdot10^{-5}$\\
+\opt{dependent}, two Bernoulli layers (undirected and directed) and two or three Gaussian layers (undirected and directed); 6 networks of 60 to 90 actors with two or three blocks & \sbmR{}, \opt{estimateMultiplexSBM(dependent = TRUE)} & same number of blocks, ARI 1, ICL equal to a relative $4\cdot10^{-8}$, block probabilities and means within $5\cdot10^{-5}$, covariance matrix within a relative $10^{-5}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The test suite has three tests for these models: one for Gaussian multiplex fits (\opt{blockvar}, \opt{commonvar}), one for dependent layers (including the errors of the option combinations) and one for the treatment of the diagonal (left out unless \opt{selfloops} is given). Fixed-seed fits of one-mode (Bernoulli, Poisson, Gaussian, block variances), two-mode, covariate and multiplex models on 13 networks (780 numbers: ICL, $J$, PL, $H$ and the number of parameters at every number of blocks) are identical to the fits of the previous release, apart from the multiplex fits whose diagonal treatment is described in chapter~\ref{ch:multi}.
 
 \paragraph{Deviations that are not errors.} For the Bernoulli two-mode model with covariates the ICL cannot be compared with \blockmodels{}, because its PL exceeds the maximal log likelihood (the coefficient is 0.012 apart). The R covariate models treat missing ties of Bernoulli and Poisson networks as zeros, which \nwsbm{} does not, so fixtures with missing ties are not compared there. Away from the selected number of blocks the two programs can end in different local optima. The standard errors, \opt{blockvar}, \opt{sigma2()} and \opt{orderblocks} have no R reference; they were checked against the direct computations named in the table.
 

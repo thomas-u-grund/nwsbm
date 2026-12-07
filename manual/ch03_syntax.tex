@@ -8,7 +8,8 @@
 \section{Syntax}
 \begin{lstlisting}
 nwsbm netname [, options]
-nwsbm net1 net2 [net3 ...] [, options]      (multiplex: layers on the same actors)
+nwsbm net1 net2 [net3 ...] [, options]      (multiplex: layers on the same actors;
+                                             options blockvar, commonvar, dependent)
 nwsbm wave1 wave2 [wave3 ...], dynamic [options]   (dynamic: waves of one binary network)
 nwsbm [, generate(stub) replace]            (replay after a fit)
 nwsbm version
@@ -34,9 +35,11 @@ Option & Meaning\\
 \opt{degreecorrected} & degree-corrected block model; with \opt{model(poisson)}, one-mode and two-mode networks, also with covariates\\
 \opt{dynamic} & fit the networks named as waves of a dynamic block model (chapter~\ref{ch:multi})\\
 \opt{fixedparam} & with \opt{dynamic}: the same block parameters in all waves\\
-\opt{selfloops} & multiplex fit: count the diagonal as observed zeros, as \sbmR{} does\\
+\opt{selfloops} & multiplex fit: count the diagonal as observed zeros, as \sbmR{} does; without it the diagonal is left out of the data\\
 \opt{sigma2(\#)} & fix the variance of the Gaussian model; default: one common variance, estimated\\
-\opt{blockvar} & Gaussian model with a variance for every pair of blocks\\
+\opt{blockvar} & Gaussian model with a variance for every pair of blocks; in a multiplex fit every Gaussian layer gets such variances (section~\ref{sec:multivar})\\
+\opt{commonvar} & multiplex fit with Gaussian layers: one variance for all layers\\
+\opt{dependent} & multiplex fit: layers that are not independent given the blocks; exactly two Bernoulli layers, or any number of Gaussian layers\\
 \opt{icl(type)} & \opt{blockmodels} (default) or \opt{exact}, the exact ICL with conjugate priors of \greed{}\\
 \opt{greedy} & with \opt{icl(exact)}: improve the partitions by node swaps and merges on the exact ICL\\
 \opt{orderblocks} & number the blocks by decreasing size\\
@@ -55,5 +58,5 @@ Option & Meaning\\
 \end{longtable}
 
 \section{Errors}
-Incompatible options stop with return code 198 and a message that names the conflict; the following listing shows several of them. A variable named by \opt{generate()} that already exists stops the command with code 110 unless \opt{replace} is given. Without a compiled plugin the command stops with code 601.
+In a multiplex fit \opt{blockvar} and \opt{commonvar} cannot be combined, and \opt{dependent} cannot be combined with \opt{blockvar}, \opt{commonvar} or \opt{selfloops}; \opt{commonvar} needs Gaussian layers, \opt{dependent} two Bernoulli layers or Gaussian layers only (section~\ref{sec:multivar}). Incompatible options stop with return code 198 and a message that names the conflict; the following listing shows several of them. A variable named by \opt{generate()} that already exists stops the command with code 110 unless \opt{replace} is given. Without a compiled plugin the command stops with code 601.
 \showlog{misc_errors}

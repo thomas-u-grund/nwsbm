@@ -1,0 +1,153 @@
+. nwsbm l1 l2, maxblocks(3) seed(1) nodisplay
+
+Multiplex stochastic block model, 2 layers (l1 l2), undirected
+Families:  bernoulli bernoulli                             Actors    =        40
+                                                           Blocks    =         2
+                                                           ICL       =   -837.20
+                                                       Lower bound J =   -815.38
+
+--------------------------------------------------------------
+      Blocks |         ICL           J          PL  parameters
+-------------+------------------------------------------------
+         1  |     -974.34     -967.68     -967.68           2
+         2* |     -837.20     -815.38     -815.38           7
+         3  |     -851.61     -807.79     -807.97          14
+--------------------------------------------------------------
+* selected by the largest ICL
+
+Block sizes:
+
+    b1  b2
+r1  20  20
+
+Block parameters of layer 1:
+
+        b1      b2
+b1  0.5526
+b2  0.1150  0.4947
+
+Block parameters of layer 2:
+
+        b1      b2
+b1  0.5684
+b2  0.0900  0.5105
+
+. display "independent layers: ICL " %9.2f e(ICL) ", Q = " e(Q)
+independent layers: ICL   -837.20, Q = 2
+
+. nwsbm l1 l2, maxblocks(3) seed(1) dependent
+
+Multiplex stochastic block model, 2 layers (l1 l2), undirected
+Families: bernoulli bernoulli                              Actors    =        40
+Layers dependent given the blocks                          Missing ties=         0
+                                                           Blocks    =         2
+                                                           ICL       =   -746.99
+                                                       Lower bound J =   -711.37
+
+--------------------------------------------------------------
+      Blocks |         ICL           J          PL  parameters
+-------------+------------------------------------------------
+         1  |     -808.89     -797.87     -797.87           3
+         2* |     -746.99     -711.37     -712.06          10
+         3  |     -775.58     -703.42     -705.72          20
+--------------------------------------------------------------
+* selected by the largest ICL
+
+Block sizes:
+
+    b1  b2
+r1  20  20
+
+Block parameters of layer 1 (marginal tie probability):
+
+        b1      b2
+b1  0.5503
+b2  0.1169  0.4927
+
+Block parameters of layer 2 (marginal tie probability):
+
+        b1      b2
+b1  0.5659
+b2  0.0921  0.5083
+
+Probability of the tie pattern 00 (layer 1, layer 2), by pair of blocks:
+
+        b1      b2
+b1  0.3344
+b2  0.8576  0.3867
+
+Probability of the tie pattern 01 (layer 1, layer 2), by pair of blocks:
+
+        b1      b2
+b1  0.1153
+b2  0.0254  0.1205
+
+Probability of the tie pattern 10 (layer 1, layer 2), by pair of blocks:
+
+        b1      b2
+b1  0.0997
+b2  0.0502  0.1050
+
+Probability of the tie pattern 11 (layer 1, layer 2), by pair of blocks:
+
+        b1      b2
+b1  0.4506
+b2  0.0667  0.3878
+
+. matrix list e(pi00), format(%6.3f)
+
+symmetric e(pi00)[2,2]
+       b1     b2
+b1  0.334
+b2  0.858  0.387
+
+. matrix list e(pi11), format(%6.3f)
+
+symmetric e(pi11)[2,2]
+       b1     b2
+b1  0.451
+b2  0.067  0.388
+
+. nwsbm g1 g2, model(gaussian) dependent blocks(2) seed(1) nodisplay
+
+Multiplex stochastic block model, 2 layers (g1 g2), undirected
+Families: gaussian gaussian                                Actors    =        40
+Layers dependent given the blocks                          Missing ties=         0
+                                                           Blocks    =         2
+                                                           ICL       =  -2125.35
+                                                       Lower bound J =  -2086.04
+
+Block sizes:
+
+    b1  b2
+r1  20  20
+
+Block parameters of layer 1:
+
+         b1       b2
+b1   0.9716
+b2  -0.9325   0.9510
+
+Block parameters of layer 2:
+
+        b1      b2
+b1  1.9121
+b2  0.0574  1.9339
+
+Covariance matrix of the layers (the same for all pairs of blocks):
+
+         g1       g2
+g1   0.2657
+g2  -0.0294   2.3504
+
+. matrix list e(Sigma), format(%7.3f)
+
+symmetric e(Sigma)[2,2]
+        g1      g2
+g1   0.266
+g2  -0.029   2.350
+
+. capture estat gof
+
+. display "estat gof after a dependent fit: r(" _rc ")"
+estat gof after a dependent fit: r(198)
