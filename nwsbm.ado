@@ -646,6 +646,26 @@ program _nwsbm_multiplex, eclass
 		di as error "blockvar and commonvar cannot be combined"
 		exit 198
 	}
+	if "`dependent'" != "" {
+		if "`blockvar'`commonvar'" != "" | `userloops' {
+			di as error "dependent cannot be combined with blockvar, commonvar or selfloops"
+			exit 198
+		}
+		local nbe 0
+		foreach m of local model {
+			if "`m'" == "bernoulli" local ++nbe
+		}
+		if `nga' == `L' local depkind 1
+		else if `nbe' == `L' & `L' == 2 local depkind 0
+		else if `nbe' == `L' {
+			di as error "dependent Bernoulli layers: exactly two layers (as R sbm); with more layers use Gaussian layers"
+			exit 198
+		}
+		else {
+			di as error "dependent needs two Bernoulli layers or Gaussian layers only (as R sbm)"
+			exit 198
+		}
+	}
 	if "`seed'" == "" local seed 0
 	local qmin = 1
 	local qmax = 6
@@ -704,6 +724,10 @@ program _nwsbm_multiplex, eclass
 	}
 	* the diagonal: the fits without the newer options count it as observed zeros (as before); with blockvar, commonvar or dependent it is left out unless selfloops is given
 	local loopsflag = cond("`blockvar'`commonvar'`dependent'" == "", 1, `userloops')
+	if "`dependent'" != "" {
+		_nwsbm_multidep, nets(`nets') n0(`n0') dirn(`dirn') kind(`depkind') qmin(`qmin') qmax(`qmax') seed(`seed') restarts(`restarts') generate(`generate') `replace' models(`model')
+		exit
+	}
 	local models_mat ""
 	tempname TAB AL BS
 	capture noisily mata: (void) SbmMultiFit(__nwsbm_ycat, `dirn', `loopsflag', `=("`blockvar'" != "")', `=("`commonvar'" != "")', (`=subinstr(trim("`mnum'"), " ", ",", .)'), `qmin', `qmax', `seed', `restarts', "`TAB'", "__nwsbm_pi", "`AL'", "`BS'")
@@ -788,11 +812,113 @@ program _nwsbm_multiplex, eclass
 	_nwsbm_display_multi
 end
 
+* dependent multiplex fit (R sbm estimateMultiplexSBM(dependent = TRUE)): two Bernoulli layers with four joint categories, or Gaussian layers with one covariance matrix
+capture program drop _nwsbm_multidep
+program _nwsbm_multidep, eclass
+	syntax, NETS(string) N0(integer) DIRN(integer) KIND(integer) QMIN(integer) QMAX(integer) SEED(string) RESTarts(integer) [GENerate(string) replace MODELs(string)]
+	local L : word count `nets'
+	local first : word 1 of `nets'
+	mata: st_local("__nmiss", strofreal(sum(__nwsbm_ycat :>= .)))
+	tempname TAB AL BS
+	capture noisily mata: (void) SbmMultiDepFit(__nwsbm_ycat, `dirn', `kind', `qmin', `qmax', `seed', `restarts', "`TAB'", "__nwsbm_dp", "`AL'", "`BS'")
+	local __rc = _rc
+	capture mata: mata drop __nwsbm_ycat
+	if `__rc' exit `__rc'
+	local q = rowsof(`TAB')
+	local row 1
+	forvalues r = 1/`q' {
+		if `TAB'[`r', 2] > `TAB'[`row', 2] + 1e-9 * abs(`TAB'[`row', 2]) local row `r'
+	}
+	local Qsel = `TAB'[`row', 1]
+	local bn ""
+	forvalues k = 1/`Qsel' {
+		local bn `bn' b`k'
+	}
+	matrix colnames `AL' = `bn'
+	matrix colnames `BS' = `bn'
+	matrix colnames `TAB' = Q ICL J PL H npar
+	if `kind' == 0 {
+		foreach c in 0 1 2 3 {
+			local nm = cond(`c' == 0, "00", cond(`c' == 1, "01", cond(`c' == 2, "10", "11")))
+			tempname C`c'
+			matrix `C`c'' = __nwsbm_dp`c'
+			capture matrix drop __nwsbm_dp`c'
+			matrix rownames `C`c'' = `bn'
+			matrix colnames `C`c'' = `bn'
+		}
+		* marginal tie probabilities of the two layers
+		tempname P1 P2
+		matrix `P1' = `C2' + `C3'
+		matrix `P2' = `C1' + `C3'
+	}
+	else {
+		forvalues l = 1/`L' {
+			tempname P`l'
+			matrix `P`l'' = __nwsbm_dp`l'
+			capture matrix drop __nwsbm_dp`l'
+			matrix rownames `P`l'' = `bn'
+			matrix colnames `P`l'' = `bn'
+		}
+		tempname SG
+		matrix `SG' = __nwsbm_dpS
+		capture matrix drop __nwsbm_dpS
+		matrix rownames `SG' = `nets'
+		matrix colnames `SG' = `nets'
+	}
+	ereturn clear
+	ereturn scalar N = `n0'
+	ereturn scalar Q = `Qsel'
+	ereturn scalar ICL = `TAB'[`row', 2]
+	ereturn scalar J = `TAB'[`row', 3]
+	ereturn scalar PL = `TAB'[`row', 4]
+	ereturn scalar H = `TAB'[`row', 5]
+	ereturn scalar npar = `TAB'[`row', 6]
+	ereturn scalar directed = `dirn'
+	ereturn scalar layers = `L'
+	ereturn scalar n_missing = `__nmiss' / cond(`dirn', 1, 2)
+	ereturn scalar ncov = 0
+	ereturn scalar seed = `seed'
+	ereturn scalar restarts = `restarts'
+	ereturn local cmd "nwsbm"
+	ereturn local estat_cmd "nwsbm_estat"
+	ereturn local model "multiplex"
+	ereturn local dependent "yes"
+	ereturn local layer_models "`models'"
+	ereturn local network "`first'"
+	ereturn local networks "`nets'"
+	ereturn local icltype "blockmodels"
+	ereturn local blockvar "no"
+	ereturn local commonvar "no"
+	ereturn local greedy "no"
+	ereturn local degreecorrected "no"
+	ereturn local membership = cond(`dirn', "SBM", "SBM_sym")
+	if `kind' == 0 {
+		ereturn matrix pi00 = `C0'
+		ereturn matrix pi01 = `C1'
+		ereturn matrix pi10 = `C2'
+		ereturn matrix pi11 = `C3'
+		ereturn matrix pi1 = `P1'
+		ereturn matrix pi2 = `P2'
+	}
+	else {
+		forvalues l = 1/`L' {
+			ereturn matrix pi`l' = `P`l''
+		}
+		ereturn matrix Sigma = `SG'
+	}
+	ereturn matrix alpha = `AL'
+	ereturn matrix blocksize = `BS'
+	ereturn matrix ICLtable = `TAB'
+	if "`generate'" != "" _nwsbm_generate `generate', `replace'
+	_nwsbm_display_multi
+end
+
 capture program drop _nwsbm_display_multi
 program _nwsbm_display_multi
 	di
 	di as text "Multiplex stochastic block model, " as result e(layers) as text " layers (" as result "`e(networks)'" as text "), " as result cond(e(directed), "directed", "undirected")
 	di as text "Families: " as result "`e(layer_models)'" as text _col(60) "Actors" _col(70) "= " as result %9.0g e(N)
+	if "`e(dependent)'" == "yes" di as text "Layers dependent given the blocks" as text _col(60) "Missing ties" _col(70) "= " as result %9.0g e(n_missing) as text cond(e(n_missing) > 0, " (counted as 0)", "")
 	if "`e(blockvar)'" == "yes" di as text "Gaussian variance: one for every pair of blocks and layer"
 	if "`e(commonvar)'" == "yes" di as text "Gaussian variance: one for all layers" as text _col(60) "Variance" _col(70) "= " as result %9.4g el(e(sigma2), 1, 1)
 	di as text _col(60) "Blocks" _col(70) "= " as result %9.0g e(Q)
@@ -817,8 +943,23 @@ program _nwsbm_display_multi
 	matrix list e(blocksize), noheader format(%9.0f)
 	forvalues l = 1/`=e(layers)' {
 		di
-		di as text "Block parameters of layer `l':"
+		di as text "Block parameters of layer `l'" cond("`e(dependent)'" == "yes" & "`e(layer_models)'" == "bernoulli bernoulli", " (marginal tie probability)", "") ":"
 		matrix list e(pi`l'), noheader format(%9.4f)
+	}
+	if "`e(dependent)'" == "yes" {
+		capture confirm matrix e(Sigma)
+		if _rc == 0 {
+			di
+			di as text "Covariance matrix of the layers (the same for all pairs of blocks):"
+			matrix list e(Sigma), noheader format(%9.4f)
+		}
+		else {
+			foreach c in 00 01 10 11 {
+				di
+				di as text "Probability of the tie pattern `c' (layer 1, layer 2), by pair of blocks:"
+				matrix list e(pi`c'), noheader format(%9.4f)
+			}
+		}
 	}
 end
 

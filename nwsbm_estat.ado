@@ -6,6 +6,10 @@ program nwsbm_estat, rclass
 	if "`e(cmd)'" != "nwsbm" error 301
 	gettoken sub rest : 0, parse(" ,")
 	local len = length("`sub'")
+	if "`e(dependent)'" == "yes" & "`sub'" != "icl" & !("`sub'" != "" & `len' >= 2 & "`sub'" == substr("blocks", 1, `len')) {
+		di as error "estat `sub' is not available after a dependent multiplex fit (the layers are not independent given the blocks); the parameters are in e(pi1), e(pi2), ... and e(Sigma) or e(pi00) ... e(pi11), the memberships in generate()"
+		exit 198
+	}
 	if "`sub'" == "icl" | ("`sub'" != "" & `len' >= 3 & "`sub'" == substr("icl", 1, `len')) {
 		_nwsbm_estat_icl `rest'
 		return add

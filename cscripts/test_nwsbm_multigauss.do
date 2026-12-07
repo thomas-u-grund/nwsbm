@@ -5,6 +5,7 @@
 *  (2) option commonvar (one variance for all layers) against blockmodels BM_gaussian_multivariate_independent_homoscedastic: same Q, ARI, ICL, means, variance.
 *  (3) the default (one variance per layer) is unchanged by the new options; errors of the new options.
 do cscripts/nwsbm_testlib.do
+set linesize 250
 mata:
 void sbmt_mxmatch(string scalar vm, string scalar vr, real scalar n, real scalar L)
 {

@@ -35,6 +35,7 @@ capture mata: mata drop SbmSimulate()
 capture mata: mata drop SbmStats()
 capture mata: mata drop SbmBoot()
 capture mata: mata drop SbmMultiFit()
+capture mata: mata drop SbmMultiDepFit()
 capture mata: mata drop sbm_matchperm()
 capture mata: mata drop SbmDynFit()
 capture mata: mata drop SbmPPC()
@@ -951,6 +952,69 @@ real scalar SbmMultiFit(real matrix ycat, real scalar directed, real scalar loop
 	for (i = 1; i <= n; i++) hs[(select(1..qq, tau[i, .] :== max(tau[i, .])))[1]] = hs[(select(1..qq, tau[i, .] :== max(tau[i, .])))[1]] + 1
 	st_matrix(tabname, tab)
 	st_matrix(pre + "s2", s2v)
+	st_matrix(alphaname, alv)
+	st_matrix(sizename, hs)
+	return(qq)
+}
+
+// Dependent multiplex model (plugin code 22): kind 0 = two Bernoulli layers (joint categories 00 01 10 11), kind 1 = Gaussian layers with one covariance matrix.
+// Sets __nwsbm_tau and the Stata matrices <tab> (Q ICL J PL H npar), <pre>0..<pre>3 (Bernoulli: block probabilities of the categories 00 01 10 11) or
+// <pre>1..<pre>L (Gaussian: block means of the layers) and <pre>S (Gaussian covariance matrix), <alpha>, <size> of the selected Q.
+real scalar SbmMultiDepFit(real matrix ycat, real scalar directed, real scalar kind, real scalar qmin, real scalar qmax, real scalar seed, real scalar restarts,
+	string scalar tabname, string scalar pre, string scalar alphaname, string scalar sizename)
+{
+	class SbmNat scalar nat
+	external real matrix __nwsbm_tau, __nwsbm_tau2
+	real scalar n, L, l, q, tot, off, best, i, k, qq, mx, nk
+	real colvector blob, out
+	real matrix tab, tau, Sg
+	real rowvector hs, alv
+
+	n = rows(ycat)
+	L = cols(ycat) / n
+	nk = kind == 0 ? 4 : L
+	blob = (SBM_PROTOCOL_NEEDED() \ n \ directed \ L \ qmin \ qmax \ seed \ restarts \ kind)
+	for (l = 1; l <= L; l++) blob = blob \ vec(ycat[., ((l - 1) * n + 1)..(l * n)]')
+	tot = 0
+	for (q = qmin; q <= qmax; q++) tot = tot + 6 + n * q + nk * q * q + (kind == 1 ? L * L : 0) + q
+	nat.open()
+	out = nat.runraw(blob, tot, 22)
+	nat.close()
+	tab = J(qmax - qmin + 1, 6, .)
+	off = 0
+	best = .
+	mx = -1e300
+	for (q = qmin; q <= qmax; q++) {
+		k = q - qmin + 1
+		tab[k, .] = (q, out[off + 1], out[off + 2], out[off + 3], out[off + 4], out[off + 5])
+		if (out[off + 1] > mx + 1e-9 * abs(mx)) {
+			mx = out[off + 1]
+			best = k
+		}
+		off = off + 6
+		if (k == best) tau = colshape(out[(off + 1)::(off + n * q)], q)
+		off = off + n * q
+		if (k == best) {
+			for (l = 1; l <= nk; l++) {
+				st_matrix(pre + strofreal(kind == 0 ? l - 1 : l), colshape(out[(off + 1)::(off + q * q)], q))
+				off = off + q * q
+			}
+			if (kind == 1) {
+				Sg = colshape(out[(off + 1)::(off + L * L)], L)
+				st_matrix(pre + "S", Sg)
+				off = off + L * L
+			}
+			alv = out[(off + 1)::(off + q)]'
+			off = off + q
+		}
+		else off = off + nk * q * q + (kind == 1 ? L * L : 0) + q
+	}
+	qq = tab[best, 1]
+	__nwsbm_tau = tau
+	__nwsbm_tau2 = J(0, 0, .)
+	hs = J(1, qq, 0)
+	for (i = 1; i <= n; i++) hs[(select(1..qq, tau[i, .] :== max(tau[i, .])))[1]] = hs[(select(1..qq, tau[i, .] :== max(tau[i, .])))[1]] + 1
+	st_matrix(tabname, tab)
 	st_matrix(alphaname, alv)
 	st_matrix(sizename, hs)
 	return(qq)

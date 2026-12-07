@@ -22,6 +22,7 @@ f lib/plugins/unix/sbm_vem_unix.plugin
 f native/sbm_vem.c
 f native/sbm_dyn.inc
 f native/sbm_multi.inc
+f native/sbm_multidep.inc
 f native/Makefile
 f native/spi/stplugin.c
 f native/spi/stplugin.h
