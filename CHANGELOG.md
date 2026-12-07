@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- The output of a multiplex Gaussian fit with one variance for all layers stopped with r(509) when the calling do-file had set `version 15` or older. It now runs under any version.
+
 ## [1.3.0] - 2026-12-07
 
 Summary: the multiplex model gets the Gaussian variance structures and the dependent-layers model of R `sbm`: `blockvar`, `commonvar` and `dependent`. nwsbm now covers 24 of the 28 model configurations of R `sbm` 1.0.0.

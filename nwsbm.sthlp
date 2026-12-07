@@ -251,6 +251,18 @@ Thomas U. Grund, RWTH Aachen University{break}
 {browse "https://github.com/thomas-u-grund/nwsbm"}
 
 
+{* try-it-first: begin}{...}
+{title:Try it first}
+
+{pstd}
+A short exercise in the browser introduces the idea before the command
+(about five minutes, no Stata needed). The last step of the exercise runs the same network in Stata:{p_end}
+{p 8 10 2}{browse "https://nwcommands.org/play/sbm-sort/":Sort the matrix}:
+Reorder the rows and columns of the matrix until a pattern appears. What kind of groups are they?
+Then read {browse "https://nwcommands.org/nwsbm/tutorial-1-first-sbm/":nwsbm Tutorial 1: Blocks in the karate club}.{p_end}
+
+{* try-it-first: end}{...}
+
 {title:Also see}
 
 {pstd}

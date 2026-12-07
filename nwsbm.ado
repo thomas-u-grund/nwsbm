@@ -920,7 +920,12 @@ program _nwsbm_display_multi
 	di as text "Families: " as result "`e(layer_models)'" as text _col(60) "Actors" _col(70) "= " as result %9.0g e(N)
 	if "`e(dependent)'" == "yes" di as text "Layers dependent given the blocks" as text _col(60) "Missing ties" _col(70) "= " as result %9.0g e(n_missing) as text cond(e(n_missing) > 0, " (counted as 0)", "")
 	if "`e(blockvar)'" == "yes" di as text "Gaussian variance: one for every pair of blocks and layer"
-	if "`e(commonvar)'" == "yes" di as text "Gaussian variance: one for all layers" as text _col(60) "Variance" _col(70) "= " as result %9.4g el(e(sigma2), 1, 1)
+	// a copy of e(sigma2): under a caller of version 15 or older el(e(sigma2), 1, 1) stops with r(509)
+	if "`e(commonvar)'" == "yes" {
+		tempname __nwsbm_s2
+		matrix `__nwsbm_s2' = e(sigma2)
+		di as text "Gaussian variance: one for all layers" as text _col(60) "Variance" _col(70) "= " as result %9.4g el(`__nwsbm_s2', 1, 1)
+	}
 	di as text _col(60) "Blocks" _col(70) "= " as result %9.0g e(Q)
 	di as text _col(60) "ICL" _col(70) "= " as result %9.2f e(ICL)
 	di as text _col(56) "Lower bound J" _col(70) "= " as result %9.2f e(J)
