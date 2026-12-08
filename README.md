@@ -1,6 +1,6 @@
 # nwsbm
 
-<!--version-->**Version 1.3.0** (released 7 December 2026)<!--/version-->
+<!--version-->**Version 1.3.1** (released 8 December 2026)<!--/version-->
 
 Stochastic block models for networks in Stata, fitted by variational EM with a native C plugin. Part of the nwcommands family; requires the core package
 `nwcommands` (3.26.0 or later). Free software, GPL-3. Follows the R packages `blockmodels` and `sbm` (objective, ICL, model names).

@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.3.1] - 2026-12-08
+
+### Fixed
+- Help files: source lines longer than 200 characters are broken (the help Viewer cuts text from about column 245, so options tables and paragraphs ran together); the text is unchanged. No change to the code.
+
 ## [Unreleased]
 
 ### Fixed
