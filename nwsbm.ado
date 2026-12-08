@@ -26,7 +26,7 @@ program nwsbm, eclass
 		exit
 	}
 	syntax anything(name=netname) [, BLOCKs(numlist integer >=1 max=2) MAXBlocks(numlist integer >=0 max=2) MINBlocks(numlist integer >=1 max=2) ///
-		MODel(string) DYNamic FIXEDparam SELFloops DEGREEcorrected SIGma2(real -1) SEED(string) RESTarts(integer -999) THReads(integer 0) FAST GREEDY BLOCKVar COMMONvar DEPendent ICL(string) COVariates(string) ABSDiff(string) SAMe(string) SIGNeddiff(string) ORDERblocks GENerate(string) replace noDISplay]
+		MODel(string) DYNamic FIXEDparam SELFloops DEGREEcorrected SIGma2(real -1) SEED(string) RESTarts(integer -999) THReads(integer 0) FAST GREEDY BLOCKVar COMMONvar DEPendent ICL(string) COVariates(string) ABSDiff(string) SAMe(string) SIGNeddiff(string) ORDERblocks GENerate(string) replace noDISplay NODEcovariates(string) NODEcovariates2(string) NOCONStant]
 	if "`commonvar'" != "" & `: word count `netname'' < 2 {
 		di as error "commonvar needs a multiplex fit (several networks)"
 		exit 198
@@ -40,19 +40,19 @@ program nwsbm, eclass
 			di as error "fixedparam needs the option dynamic"
 			exit 198
 		}
-		if `: word count `netname'' < 2 | "`degreecorrected'`greedy'`blockvar'`commonvar'`dependent'`covariates'`absdiff'`same'`signed'`fast'`selfloops'`orderblocks'" != "" | "`icl'" == "exact" | `sigma2' != -1 | ("`model'" != "" & "`model'" != "bernoulli") {
+		if `: word count `netname'' < 2 | "`degreecorrected'`greedy'`blockvar'`commonvar'`dependent'`covariates'`absdiff'`same'`signed'`fast'`selfloops'`orderblocks'`nodecovariates'`nodecovariates2'`noconstant'" != "" | "`icl'" == "exact" | `sigma2' != -1 | ("`model'" != "" & "`model'" != "bernoulli") {
 			di as error "{p 0 0 2}dynamic needs two or more binary networks (the waves, in time order) and takes only blocks(), maxblocks(), minblocks(), fixedparam, seed(), restarts(), generate() and replace.{p_end}"
 			exit 198
 		}
-		_nwsbm_dynamic `netname', blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') seed(`seed') restarts(`restarts') generate(`generate') `replace' `fixedparam'
+		_nwsbm_dynamic `netname', blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') seed(`seed') restarts(`restarts') generate(`generate') `replace' `fixedparam' `display'
 		exit
 	}
 	if `: word count `netname'' > 1 {
-		if "`degreecorrected'`greedy'`covariates'`absdiff'`same'`signed'`fast'" != "" | "`icl'" == "exact" | `sigma2' != -1 {
-			di as error "{p 0 0 2}a multiplex fit (several networks) does not take degreecorrected, greedy, covariates(), absdiff(), same(), signed, fast, sigma2() or icl(exact).{p_end}"
+		if "`degreecorrected'`greedy'`covariates'`absdiff'`same'`signed'`fast'`nodecovariates'`nodecovariates2'`noconstant'" != "" | "`icl'" == "exact" | `sigma2' != -1 {
+			di as error "{p 0 0 2}a multiplex fit (several networks) does not take degreecorrected, greedy, covariates(), absdiff(), same(), signed, fast, nodecovariates(), sigma2() or icl(exact).{p_end}"
 			exit 198
 		}
-		_nwsbm_multiplex `netname', blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') model(`model') seed(`seed') restarts(`restarts') generate(`generate') `replace' `orderblocks' `selfloops' `blockvar' `commonvar' `dependent'
+		_nwsbm_multiplex `netname', blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') model(`model') seed(`seed') restarts(`restarts') generate(`generate') `replace' `orderblocks' `selfloops' `blockvar' `commonvar' `dependent' `display'
 		exit
 	}
 	local __nb : word count `blocks'
@@ -73,6 +73,16 @@ program nwsbm, eclass
 	local __zip = inlist("`model'", "zipoisson", "zigaussian")
 	if `__zip' & ("`degreecorrected'`blockvar'`covariates'`absdiff'`same'`signeddiff'`greedy'" != "" | "`icl'" == "exact" | `sigma2' != -1) {
 		di as error "{p 0 0 2}model(zipoisson) and model(zigaussian) do not take degreecorrected, blockvar, covariates(), absdiff(), same(), signeddiff(), greedy, icl(exact) or sigma2().{p_end}"
+		error 198
+	}
+	if "`nodecovariates'`nodecovariates2'" != "" {
+		if `__zip' | "`degreecorrected'`blockvar'`greedy'" != "" | "`icl'" == "exact" | `sigma2' != -1 {
+			di as error "{p 0 0 2}nodecovariates() and nodecovariates2() (covariates of the block memberships) do not take model(zipoisson), model(zigaussian), degreecorrected, blockvar, greedy, icl(exact) or sigma2().{p_end}"
+			error 198
+		}
+	}
+	else if "`noconstant'" != "" {
+		di as error "noconstant needs nodecovariates() or nodecovariates2()"
 		error 198
 	}
 	if "`degreecorrected'" != "" & "`model'" != "poisson" {
@@ -200,7 +210,7 @@ program nwsbm, eclass
 		local __big = max(`__n1', `__n2')
 		local restarts = cond(`__big' > 1500, 2, cond(`__big' > 500, 4, 10))
 		* validated grid (dev/restarts): for the plain one-mode Bernoulli model up to 500 actors 2 random starts (the spectral, split and merge starts and the merge pass stay) find the same number of blocks and an ICL within 0.5 of 10 starts in more than 99% of the networks
-		if `__big' <= 500 & `__model' == 0 & !`__kind' & "`degreecorrected'" == "" & !`__anycov' & !`__exact' local restarts = 2
+		if `__big' <= 500 & `__model' == 0 & !`__kind' & "`degreecorrected'" == "" & !`__anycov' & !`__exact' & "`nodecovariates'`nodecovariates2'" == "" local restarts = 2
 	}
 	* dyadic covariates
 	local __p = 0
@@ -226,6 +236,51 @@ program nwsbm, eclass
 	}
 	* Bernoulli model with covariates: every start costs n x n x Q x Q evaluations, so fewer default starts
 	if `__rdef' & `__p' > 0 & `__model' == 0 local restarts = min(`restarts', 4)
+	* node covariates of the block memberships
+	local __pc = 0
+	local __pc2 = 0
+	capture mata: mata drop __nwsbm_xn __nwsbm_xn2
+	mata: __nwsbm_xn = J(0, 0, .)
+	mata: __nwsbm_xn2 = J(0, 0, .)
+	if "`nodecovariates2'" != "" & !`__kind' {
+		capture mata: mata drop __nwsbm_y __nwsbm_x __nwsbm_xn __nwsbm_xn2
+		di as error "nodecovariates2() is for two-mode networks (the covariates of the nodes of mode 2); use nodecovariates() for a one-mode network"
+		error 198
+	}
+	foreach __md in 1 2 {
+		local __vv "`nodecovariates'"
+		if `__md' == 2 local __vv "`nodecovariates2'"
+		if "`__vv'" == "" continue
+		capture unab __vl : `__vv'
+		if _rc {
+			local __rc = _rc
+			capture mata: mata drop __nwsbm_y __nwsbm_x __nwsbm_xn __nwsbm_xn2
+			di as error "nodecovariates(): variable list `__vv' not found"
+			exit `__rc'
+		}
+		mata: st_local("__ncrc", strofreal(sbm_nodecov(tokens("`__vl'"), `nodes', `__kind', `__md', ("`noconstant'" == "")))) 
+		if `__ncrc' {
+			capture mata: mata drop __nwsbm_y __nwsbm_x __nwsbm_xn __nwsbm_xn2
+			if `__ncrc' == 1 di as error "a node covariate has missing values (node covariates must be complete)"
+			else if `__ncrc' == 2 di as error "the dataset has fewer observations than the network has actors (the node attributes are the rows of the dataset)"
+			else if `__ncrc' == 3 di as error "node covariates must be numeric variables (make dummy variables for categories)"
+			else if `__ncrc' == 4 di as error "a node covariate is constant over the actors; drop it or use the constant (noconstant not given)"
+			else if `__ncrc' == 5 di as error "the node covariates are collinear (with the constant)"
+			else di as error "the node covariates (with the constant) are at least as many as the actors of the mode"
+			error 198
+		}
+		local __cn = cond("`noconstant'" == "", "_cons ", "") + "`__vl'"
+		if `__md' == 1 {
+			local __pc : word count `__cn'
+			local __ncn1 "`__cn'"
+			local __ncv1 "`__vl'"
+		}
+		else {
+			local __pc2 : word count `__cn'
+			local __ncn2 "`__cn'"
+			local __ncv2 "`__vl'"
+		}
+	}
 	* ranges of block numbers
 	local qmin = 1
 	local q2min = 1
@@ -287,7 +342,7 @@ program nwsbm, eclass
 	local __rc = _rc
 	mata: st_local("__nmiss", strofreal(sum(__nwsbm_y :>= .) / (1 + (!`__dir' & !`__kind'))))
 	if `__rc' == 0 & `__p' > 0 & !`__kind' mata: __nwsbm_xk = __nwsbm_x
-	capture mata: mata drop __nwsbm_y __nwsbm_x
+	capture mata: mata drop __nwsbm_y __nwsbm_x __nwsbm_xn __nwsbm_xn2
 	if `__rc' exit `__rc'
 	local __q = scalar(__nwsbm_Q)
 	local __q2 = scalar(__nwsbm_Q2)
@@ -327,6 +382,34 @@ program nwsbm, eclass
 	ereturn scalar ncov = `__p'
 	ereturn local blockvar = cond(`__bvar', "yes", "no")
 	ereturn local greedy = cond("`greedy'" != "", "yes", "no")
+	if `__pc' > 0 {
+		tempname NB
+		matrix `NB' = __nwsbm_Bn
+		capture matrix drop __nwsbm_Bn
+		matrix rownames `NB' = `__ncn1'
+		local __bnn ""
+		forvalues k = 1/`__q' {
+			local __bnn `__bnn' b`k'
+		}
+		matrix colnames `NB' = `__bnn'
+		ereturn matrix nodecov = `NB'
+		ereturn local nodecovariates "`__ncv1'"
+		ereturn scalar npc = `__pc'
+	}
+	if `__pc2' > 0 {
+		tempname NG
+		matrix `NG' = __nwsbm_Gn
+		capture matrix drop __nwsbm_Gn
+		matrix rownames `NG' = `__ncn2'
+		local __bnn2 ""
+		forvalues k = 1/`__q2' {
+			local __bnn2 `__bnn2' c`k'
+		}
+		matrix colnames `NG' = `__bnn2'
+		ereturn matrix nodecov2 = `NG'
+		ereturn local nodecovariates2 "`__ncv2'"
+		ereturn scalar npc2 = `__pc2'
+	}
 	if `__p' > 0 {
 		matrix colnames `BETA' = `__cnames'
 		matrix rownames `BETA' = beta
@@ -485,6 +568,18 @@ program _nwsbm_display
 	if e(ncov) > 0 local what "`what' (all covariates 0)"
 	di as text "`what', from the row block to the column block:"
 	matrix list e(pi), noheader format(%9.4f)
+	if "`e(nodecovariates)'`e(nodecovariates2)'" != "" | e(npc) < . | e(npc2) < . {
+		di
+		if e(npc) < . {
+			di as text "Block membership regression (multinomial logit, coefficients relative to the last block), " cond(`two', "mode 1", "all actors") ":"
+			matrix list e(nodecov), noheader format(%9.4f)
+		}
+		if e(npc2) < . {
+			di as text "Block membership regression (multinomial logit, coefficients relative to the last block), mode 2:"
+			matrix list e(nodecov2), noheader format(%9.4f)
+		}
+		di
+	}
 	if inlist("`e(model)'", "zipoisson", "zigaussian") {
 		di as text "Probability of a structural zero, from the row block to the column block:"
 		matrix list e(zeroprob), noheader format(%9.4f)
@@ -600,7 +695,7 @@ end
 * multiplex fit: several networks (layers) on the same actors, shared blocks, one block parameter matrix per layer
 capture program drop _nwsbm_multiplex
 program _nwsbm_multiplex, eclass
-	syntax anything(name=nets), [BLOCKs(string) MAXBlocks(string) MINBlocks(string) MODel(string) SEED(string) RESTarts(integer -999) GENerate(string) replace ORDERblocks SELFloops BLOCKVar COMMONvar DEPendent]
+	syntax anything(name=nets), [BLOCKs(string) MAXBlocks(string) MINBlocks(string) MODel(string) SEED(string) RESTarts(integer -999) GENerate(string) replace ORDERblocks SELFloops BLOCKVar COMMONvar DEPendent noDISplay]
 	_nwsbm_libcheck
 	set more off
 	* _nwsyntax (core) overwrites the local selfloops with a property of the network, so keep what the user typed
@@ -725,7 +820,7 @@ program _nwsbm_multiplex, eclass
 	* the diagonal is left out unless selfloops is given
 	local loopsflag = `userloops'
 	if "`dependent'" != "" {
-		_nwsbm_multidep, nets(`nets') n0(`n0') dirn(`dirn') kind(`depkind') qmin(`qmin') qmax(`qmax') seed(`seed') restarts(`restarts') generate(`generate') `replace' models(`model')
+		_nwsbm_multidep, nets(`nets') n0(`n0') dirn(`dirn') kind(`depkind') qmin(`qmin') qmax(`qmax') seed(`seed') restarts(`restarts') generate(`generate') `replace' models(`model') `display'
 		exit
 	}
 	local models_mat ""
@@ -809,13 +904,13 @@ program _nwsbm_multiplex, eclass
 	ereturn matrix blocksize = `BS'
 	ereturn matrix ICLtable = `TAB'
 	if "`generate'" != "" _nwsbm_generate `generate', `replace'
-	_nwsbm_display_multi
+	if "`display'" != "nodisplay" _nwsbm_display_multi
 end
 
 * dependent multiplex fit (R sbm estimateMultiplexSBM(dependent = TRUE)): two Bernoulli layers with four joint categories, or Gaussian layers with one covariance matrix
 capture program drop _nwsbm_multidep
 program _nwsbm_multidep, eclass
-	syntax, NETS(string) N0(integer) DIRN(integer) KIND(integer) QMIN(integer) QMAX(integer) SEED(string) RESTarts(integer) [GENerate(string) replace MODELs(string)]
+	syntax, NETS(string) N0(integer) DIRN(integer) KIND(integer) QMIN(integer) QMAX(integer) SEED(string) RESTarts(integer) [GENerate(string) replace MODELs(string) noDISplay]
 	local L : word count `nets'
 	local first : word 1 of `nets'
 	mata: st_local("__nmiss", strofreal(sum(__nwsbm_ycat :>= .)))
@@ -910,7 +1005,7 @@ program _nwsbm_multidep, eclass
 	ereturn matrix blocksize = `BS'
 	ereturn matrix ICLtable = `TAB'
 	if "`generate'" != "" _nwsbm_generate `generate', `replace'
-	_nwsbm_display_multi
+	if "`display'" != "nodisplay" _nwsbm_display_multi
 end
 
 capture program drop _nwsbm_display_multi
@@ -971,7 +1066,7 @@ end
 * dynamic block model: waves of one binary network on the same actors, actors move between blocks as a Markov chain
 capture program drop _nwsbm_dynamic
 program _nwsbm_dynamic, eclass
-	syntax anything(name=nets), [BLOCKs(string) MAXBlocks(string) MINBlocks(string) SEED(string) RESTarts(integer -999) GENerate(string) replace FIXEDparam]
+	syntax anything(name=nets), [BLOCKs(string) MAXBlocks(string) MINBlocks(string) SEED(string) RESTarts(integer -999) GENerate(string) replace FIXEDparam noDISplay]
 	_nwsbm_libcheck
 	set more off
 	local T : word count `nets'
@@ -1074,7 +1169,7 @@ program _nwsbm_dynamic, eclass
 	ereturn matrix alpha = `AL'
 	ereturn matrix ICLtable = `TAB'
 	if "`generate'" != "" _nwsbm_gendyn `generate', `replace'
-	_nwsbm_display_dyn
+	if "`display'" != "nodisplay" _nwsbm_display_dyn
 end
 
 capture program drop _nwsbm_gendyn

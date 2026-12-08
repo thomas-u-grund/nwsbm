@@ -39,7 +39,7 @@
 #include <unistd.h>
 #endif
 
-#define SBM_PROTOCOL 6
+#define SBM_PROTOCOL 7
 #define HDR 17
 #define MAXCOV 32
 #define TOL_P 1e-1
@@ -88,6 +88,8 @@ typedef struct {
 	double **X;              /* p dense covariate matrices (0 at unobserved cells) */
 	double *sxy, *sxx;       /* sum x_k y, sum x_k x_k' over observed ordered cells */
 	double *Rres;            /* residual matrix of the one-block covariate model (starts) */
+	int pc, pc2;             /* node covariates of the block memberships (multinomial logit, as blockmodels nodes_covariates): columns for mode 1 and mode 2 (design matrices incl. any constant) */
+	double *Xn, *Xn2;        /* n x pc and n2 x pc2, row major */
 } Net;
 
 /* ---------- random numbers (xorshift64*), one stream per owner so that threads never share one ---------- */
@@ -155,6 +157,7 @@ static void obs_sum_rect(const Net *g, const Csr *m, int nr, const double *X, in
 typedef struct {
 	int Q, Q2;                     /* Q2 = 0 for one-mode networks */
 	double *tau, *tau2, *pi, *alpha, *alpha2;
+	double *am, *am2, *Bn, *Gn;    /* node covariates: membership prior of every actor (n x Q, n2 x Q2) and the coefficients (pc x Q, pc2 x Q2; last column 0) */
 	double *s2m;                   /* block variances (Gaussian model with block-specific variances) */
 	double *mq, *beta, *info;      /* covariate models: info = information matrix of beta (p x p, block parameters profiled out, conditional on the memberships); : block parameters on the link scale, regression coefficients */
 	double *th_o, *th_i;           /* degree-corrected covariate model: out- and in-weights of the actors (mean 1) */
@@ -169,6 +172,9 @@ static void fit_alloc(Fit *f, const Net *g, int Q, int Q2) {
 	f->tau2 = Q2 ? malloc(sizeof(double) * (long)g->n2 * Q2) : NULL;
 	f->pi = malloc(sizeof(double) * Q * c2); f->alpha = malloc(sizeof(double) * Q);
 	f->alpha2 = Q2 ? malloc(sizeof(double) * Q2) : NULL;
+	f->am = f->am2 = f->Bn = f->Gn = NULL;
+	if (g->pc > 0) { long k; f->am = malloc(sizeof(double) * (long)g->n * Q); f->Bn = calloc((size_t)g->pc * Q, sizeof(double)); for (k = 0; k < (long)g->n * Q; k++) f->am[k] = 1.0 / Q; }
+	if (Q2 && g->pc2 > 0) { long k; f->am2 = malloc(sizeof(double) * (long)g->n2 * Q2); f->Gn = calloc((size_t)g->pc2 * Q2, sizeof(double)); for (k = 0; k < (long)g->n2 * Q2; k++) f->am2[k] = 1.0 / Q2; }
 	f->s2m = g->bvar ? calloc((size_t)Q * c2, sizeof(double)) : NULL;
 	f->sigma2 = 0; f->warm = 0; f->nnewton = 40;
 	f->th_o = f->th_i = NULL;
@@ -185,7 +191,7 @@ static void fit_alloc(Fit *f, const Net *g, int Q, int Q2) {
 	f->beta = g->p ? calloc(g->p, sizeof(double)) : NULL;
 	f->info = g->p ? calloc((size_t)g->p * g->p, sizeof(double)) : NULL;
 }
-static void fit_free(Fit *f) { free(f->tau); free(f->tau2); free(f->pi); free(f->alpha); free(f->alpha2); free(f->mq); free(f->beta); free(f->info); free(f->s2m); free(f->th_o); free(f->th_i); f->th_o = f->th_i = NULL; f->tau = f->tau2 = f->pi = f->alpha = f->alpha2 = f->mq = f->beta = f->info = f->s2m = NULL; }
+static void fit_free(Fit *f) { free(f->am); free(f->am2); free(f->Bn); free(f->Gn); f->am = f->am2 = f->Bn = f->Gn = NULL; free(f->tau); free(f->tau2); free(f->pi); free(f->alpha); free(f->alpha2); free(f->mq); free(f->beta); free(f->info); free(f->s2m); free(f->th_o); free(f->th_i); f->th_o = f->th_i = NULL; f->tau = f->tau2 = f->pi = f->alpha = f->alpha2 = f->mq = f->beta = f->info = f->s2m = NULL; }
 
 static void clamp_tau(double *tau, int n, int Q) {
 	double tol = TOL_P / n; int i, q;
@@ -330,6 +336,88 @@ static void uv_fill(const Net *g, const Fit *f, int cells, double *U, double *V,
 
 static double lg(double a) { return log(a > LOGFLOOR ? a : LOGFLOOR); }
 
+/* ---- node covariates of the memberships (blockmodels nodes_covariates): alpha_iq = softmax_q(x_i' B_q), B_Q = 0 ---- */
+static int solve_lin(int p, double *a, double *b, double *x);
+static double memb_obj(const double *X, int n, int p, const double *tau, int Q, const double *B, double *al) {
+	int i, q, a; double L = 0;
+	for (i = 0; i < n; i++) {
+		double mx = -1e300, s = 0, lse; const double *xi = X + (long)i * p; double *ai = al + (long)i * Q;
+		for (q = 0; q < Q; q++) { double z = 0; for (a = 0; a < p; a++) z += xi[a] * B[a * Q + q]; ai[q] = z; if (z > mx) mx = z; }
+		for (q = 0; q < Q; q++) s += exp(ai[q] - mx);
+		lse = mx + log(s);
+		for (q = 0; q < Q; q++) { double lp = ai[q] - lse; L += tau[(long)i * Q + q] * lp; ai[q] = exp(lp); }
+	}
+	return L;
+}
+/* maximises sum_iq tau_iq log alpha_iq over B (Newton with step halving, warm start from B); stores the (clamped, as blockmodels) priors in am and returns sum tau log am */
+static double memb_fit(const double *X, int n, int p, const double *tau, int Q, double *B, double *am) {
+	int i, q, r, a, b, it, h, d = p * (Q - 1); double L, Lnew, res = 0;
+	double *grad, *H, *step, *Bt, *al;
+	if (Q == 1) { for (i = 0; i < n; i++) am[i] = 1.0; return 0; }
+	grad = malloc(sizeof(double) * d); H = malloc(sizeof(double) * d * d); step = malloc(sizeof(double) * d); Bt = malloc(sizeof(double) * p * Q); al = malloc(sizeof(double) * (long)n * Q);
+	for (a = 0; a < p; a++) B[a * Q + Q - 1] = 0;
+	L = memb_obj(X, n, p, tau, Q, B, al);
+	for (it = 0; it < 200; it++) {
+		double gmax = 0, *tmpH;
+		memset(grad, 0, sizeof(double) * d); memset(H, 0, sizeof(double) * d * d);
+		for (i = 0; i < n; i++) {
+			const double *xi = X + (long)i * p, *ai = al + (long)i * Q, *ti = tau + (long)i * Q; double si = 0;
+			for (q = 0; q < Q; q++) si += ti[q];
+			for (q = 0; q < Q - 1; q++) {
+				double gq = ti[q] - si * ai[q];
+				for (a = 0; a < p; a++) grad[q * p + a] += gq * xi[a];
+				for (r = 0; r < Q - 1; r++) {
+					double w = si * ai[q] * ((q == r ? 1.0 : 0.0) - ai[r]);
+					for (a = 0; a < p; a++) for (b = 0; b < p; b++) H[(q * p + a) * d + r * p + b] += w * xi[a] * xi[b];
+				}
+			}
+		}
+		for (i = 0; i < d; i++) if (fabs(grad[i]) > gmax) gmax = fabs(grad[i]);
+		if (gmax < 1e-9) break;
+		for (i = 0; i < d; i++) H[i * d + i] += 1e-10;
+		tmpH = malloc(sizeof(double) * d * d); memcpy(tmpH, H, sizeof(double) * d * d);
+		{ double *gc = malloc(sizeof(double) * d); memcpy(gc, grad, sizeof(double) * d);
+		  if (!solve_lin(d, tmpH, gc, step)) for (i = 0; i < d; i++) step[i] = grad[i];
+		  free(gc); }
+		free(tmpH);
+		{ double sc = 1.0; int ok = 0;
+		  for (h = 0; h < 40; h++) {
+			for (q = 0; q < Q - 1; q++) for (a = 0; a < p; a++) Bt[a * Q + q] = B[a * Q + q] + sc * step[q * p + a];
+			for (a = 0; a < p; a++) Bt[a * Q + Q - 1] = 0;
+			Lnew = memb_obj(X, n, p, tau, Q, Bt, al);
+			if (Lnew >= L - 1e-14 * fabs(L)) { ok = 1; break; }
+			sc *= 0.5;
+		  }
+		  if (!ok) { memb_obj(X, n, p, tau, Q, B, al); break; }
+		  for (q = 0; q < Q - 1; q++) for (a = 0; a < p; a++) B[a * Q + q] = Bt[a * Q + q];
+		  if (Lnew - L < 1e-13 * (1 + fabs(L))) { L = Lnew; break; }
+		  L = Lnew;
+		}
+	}
+	memb_obj(X, n, p, tau, Q, B, al);
+	for (i = 0; i < n; i++) {
+		double *ai = al + (long)i * Q; int rep;
+		for (rep = 0; rep < 2; rep++) {
+			double s = 0;
+			for (q = 0; q < Q; q++) { if (ai[q] < 1e-6) ai[q] = 1e-6; else if (ai[q] > 1 - 1e-6) ai[q] = 1 - 1e-6; s += ai[q]; }
+			for (q = 0; q < Q; q++) ai[q] /= s;
+		}
+		for (q = 0; q < Q; q++) { am[(long)i * Q + q] = ai[q]; res += tau[(long)i * Q + q] * log(ai[q]); }
+	}
+	free(grad); free(H); free(step); free(Bt); free(al);
+	return res;
+}
+/* label term sum tau log alpha of mode 1 (side 0) or mode 2 (side 1); with node covariates the priors are refitted */
+static double memb_label(const Net *g, Fit *f, int side) {
+	int n = side ? g->n2 : g->n, Q = side ? f->Q2 : f->Q, i, q, p = side ? g->pc2 : g->pc; double s = 0;
+	const double *tau = side ? f->tau2 : f->tau, *alpha = side ? f->alpha2 : f->alpha;
+	if (p > 0) return memb_fit(side ? g->Xn2 : g->Xn, n, p, tau, Q, side ? f->Gn : f->Bn, side ? f->am2 : f->am);
+	for (i = 0; i < n; i++) for (q = 0; q < Q; q++) s += tau[(long)i * Q + q] * lg(alpha[q]);
+	return s;
+}
+static double lga1(const Fit *f, int i, int q) { return f->am ? lg(f->am[(long)i * f->Q + q]) : lg(f->alpha[q]); }
+static double lga2(const Fit *f, int i, int q) { return f->am2 ? lg(f->am2[(long)i * f->Q2 + q]) : lg(f->alpha2[q]); }
+
 /* ---- one-mode ---- */
 static double m_step_sbm(const Net *g, Fit *f, Work *w) {
 	int n = g->n, Q = f->Q, i, q, l; double pl = 0;
@@ -348,7 +436,7 @@ static double m_step_sbm(const Net *g, Fit *f, Work *w) {
 	pl = mpart(g, Q * Q, ZA, ZO, ZY, f->pi, &f->sigma2, f->s2m);
 	if (!g->directed) pl /= 2;
 	pl += g->cst;
-	for (i = 0; i < n; i++) for (q = 0; q < Q; q++) pl += f->tau[(long)i * Q + q] * lg(f->alpha[q]);
+	pl += memb_label(g, f, 0);
 	{ double h = 0; for (i = 0; i < n * Q; i++) if (f->tau[i] > 0) h -= f->tau[i] * log(f->tau[i]); f->H = h; }
 	free(ZA); free(ZO); free(ZY);
 	return pl;
@@ -368,7 +456,7 @@ static void e_step_sbm(const Net *g, Fit *f, Work *w) {
 			double mx = -1e300, s = 0, *z = w->l1 + (long)i * Q;
 			double own_o = g->dc ? g->wo[i] : 1.0, own_i = g->dc ? g->wi[i] : 1.0;
 			for (q = 0; q < Q; q++) {
-				double v = lg(f->alpha[q]);
+				double v = lga1(f, i, q);
 				for (l = 0; l < Q; l++) {
 					v += w->a1[(long)i * Q + l] * U[q * Q + l] + own_o * w->n1[(long)i * Q + l] * V[q * Q + l];
 					if (g->directed) v += w->a2[(long)i * Q + l] * U[l * Q + q] + own_i * w->n2[(long)i * Q + l] * V[l * Q + q];
@@ -401,8 +489,7 @@ static double m_step_lbm(const Net *g, Fit *f, Work *w) {
 	for (q = 0; q < Q1; q++) { double s = 0; for (i = 0; i < n1; i++) s += f->tau[(long)i * Q1 + q]; f->alpha[q] = s / n1; }
 	for (l = 0; l < Q2; l++) { double s = 0; for (i = 0; i < n2; i++) s += f->tau2[(long)i * Q2 + l]; f->alpha2[l] = s / n2; }
 	pl = mpart(g, Q1 * Q2, ZA, ZO, ZY, f->pi, &f->sigma2, f->s2m) + g->cst;
-	for (i = 0; i < n1; i++) for (q = 0; q < Q1; q++) pl += f->tau[(long)i * Q1 + q] * lg(f->alpha[q]);
-	for (i = 0; i < n2; i++) for (l = 0; l < Q2; l++) pl += f->tau2[(long)i * Q2 + l] * lg(f->alpha2[l]);
+	pl += memb_label(g, f, 0) + memb_label(g, f, 1);
 	{ double h = 0; for (i = 0; i < n1 * Q1; i++) if (f->tau[i] > 0) h -= f->tau[i] * log(f->tau[i]);
 	  for (i = 0; i < n2 * Q2; i++) if (f->tau2[i] > 0) h -= f->tau2[i] * log(f->tau2[i]); f->H = h; }
 	free(ZA); free(ZO); free(ZY);
@@ -423,7 +510,7 @@ static void e_step_lbm(const Net *g, Fit *f, Work *w) {
 		for (i = 0; i < n1; i++) {
 			double *z = w->l1 + (long)i * Q1, own_r = g->dc ? g->wo[i] : 1.0; mx = -1e300; s = 0;
 			for (q = 0; q < Q1; q++) {
-				double v = lg(f->alpha[q]);
+				double v = lga1(f, i, q);
 				for (l = 0; l < Q2; l++) v += w->a1[(long)i * Q2 + l] * U[q * Q2 + l] + own_r * w->n1[(long)i * Q2 + l] * V[q * Q2 + l] + (g->bvar ? w->b1[(long)i * Q2 + l] * W[q * Q2 + l] : 0.0);
 				z[q] = v; if (v > mx) mx = v;
 			}
@@ -433,7 +520,7 @@ static void e_step_lbm(const Net *g, Fit *f, Work *w) {
 		for (i = 0; i < n2; i++) {
 			double *z = w->l2 + (long)i * Q2, own_c = g->dc ? g->wi[i] : 1.0; mx = -1e300; s = 0;
 			for (l = 0; l < Q2; l++) {
-				double v = lg(f->alpha2[l]);
+				double v = lga2(f, i, l);
 				for (q = 0; q < Q1; q++) v += w->a2[(long)i * Q1 + q] * U[q * Q2 + l] + own_c * w->n2[(long)i * Q1 + q] * V[q * Q2 + l] + (g->bvar ? w->b2[(long)i * Q1 + q] * W[q * Q2 + l] : 0.0);
 				z[l] = v; if (v > mx) mx = v;
 			}
@@ -646,11 +733,11 @@ static void cov_scores(const Net *g, const Fit *f, Work *w, int role, const doub
 	free(mm); free(EE);
 }
 
-static void softmax_rows(double *z, int n, int Q, const double *alpha) {
+static void softmax_rows(double *z, int n, int Q, const double *alpha, const double *am) {
 	int i, q;
 	for (i = 0; i < n; i++) {
 		double mx = -1e300, s = 0, *zi = z + (long)i * Q;
-		for (q = 0; q < Q; q++) { zi[q] += lg(alpha[q]); if (zi[q] > mx) mx = zi[q]; }
+		for (q = 0; q < Q; q++) { zi[q] += am ? lg(am[(long)i * Q + q]) : lg(alpha[q]); if (zi[q] > mx) mx = zi[q]; }
 		for (q = 0; q < Q; q++) { zi[q] = exp(zi[q] - mx); s += zi[q]; }
 		for (q = 0; q < Q; q++) zi[q] /= s;
 	}
@@ -670,11 +757,11 @@ static void e_step_cov(const Net *g, Fit *f, Work *w) {
 				for (i = 0; i < n1 * Q1; i++) w->l1[i] += w->l2[i];
 			}
 		}
-		softmax_rows(w->l1, n1, Q1, f->alpha);
+		softmax_rows(w->l1, n1, Q1, f->alpha, f->am);
 		clamp_tau(w->l1, n1, Q1);
 		if (g->kind) {
 			if (g->model != 0) cov_scores(g, f, w, 1, f->tau, w->l2);
-			softmax_rows(w->l2, n2, Q2, f->alpha2);
+			softmax_rows(w->l2, n2, Q2, f->alpha2, f->am2);
 			clamp_tau(w->l2, n2, Q2);
 		}
 		for (i = 0; i < n1 * Q1; i++) { double d = fabs(w->l1[i] - f->tau[i]); if (d > step) step = d; }
@@ -891,8 +978,8 @@ static double m_step_cov(const Net *g, Fit *f, Work *w) {
 	for (q = 0; q < Q1; q++) { double s = 0; for (i = 0; i < n1; i++) s += f->tau[(long)i * Q1 + q]; f->alpha[q] = s / n1; }
 	if (kind) for (l = 0; l < Q2; l++) { double s = 0; for (i = 0; i < n2; i++) s += f->tau2[(long)i * Q2 + l]; f->alpha2[l] = s / n2; }
 	pl = pl * half + g->cst;
-	for (i = 0; i < n1; i++) for (q = 0; q < Q1; q++) pl += f->tau[(long)i * Q1 + q] * lg(f->alpha[q]);
-	if (kind) for (i = 0; i < n2; i++) for (l = 0; l < Q2; l++) pl += f->tau2[(long)i * Q2 + l] * lg(f->alpha2[l]);
+	pl += memb_label(g, f, 0);
+	if (kind) pl += memb_label(g, f, 1);
 	{ double h = 0; for (i = 0; i < n1 * Q1; i++) if (f->tau[i] > 0) h -= f->tau[i] * log(f->tau[i]);
 	  if (kind) for (i = 0; i < n2 * Q2; i++) if (f->tau2[i] > 0) h -= f->tau2[i] * log(f->tau2[i]);
 	  f->H = h; }
@@ -908,8 +995,8 @@ static double npar_of(const Net *g, int Q, int Q2) {
 	return np + g->p;
 }
 static double icl_of(const Net *g, const Fit *f) {
-	double pen = (f->Q - 1) * log((double)g->n);
-	if (g->kind) pen += (f->Q2 - 1) * log((double)g->n2);
+	double pen = (g->pc > 0 ? g->pc : 1) * (f->Q - 1) * log((double)g->n);
+	if (g->kind) pen += (g->pc2 > 0 ? g->pc2 : 1) * (f->Q2 - 1) * log((double)g->n2);
 	return f->PL - 0.5 * (f->npar * log(g->ndata) + pen);
 }
 
@@ -1808,16 +1895,22 @@ static void write_fit(const Net *g, const Fit *b, double *out, long *off) {
 	memcpy(out + o, b->tau, sizeof(double) * (long)n * Q1); o += (long)n * Q1;
 	if (Q2) { memcpy(out + o, b->tau2, sizeof(double) * (long)g->n2 * Q2); o += (long)g->n2 * Q2; }
 	memcpy(out + o, b->pi, sizeof(double) * Q1 * c2); o += (long)Q1 * c2;
+	if (b->am) { int i, q; for (q = 0; q < Q1; q++) { double s = 0; for (i = 0; i < n; i++) s += b->am[(long)i * Q1 + q]; b->alpha[q] = s / n; } }
+	if (b->am2) { int i, q; for (q = 0; q < Q2; q++) { double s = 0; for (i = 0; i < g->n2; i++) s += b->am2[(long)i * Q2 + q]; b->alpha2[q] = s / g->n2; } }
 	memcpy(out + o, b->alpha, sizeof(double) * Q1); o += Q1;
 	if (Q2) { memcpy(out + o, b->alpha2, sizeof(double) * Q2); o += Q2; }
 	if (g->p) { memcpy(out + o, b->beta, sizeof(double) * g->p); o += g->p; memcpy(out + o, b->info, sizeof(double) * g->p * g->p); o += (long)g->p * g->p; }
 	if (g->bvar) { memcpy(out + o, b->s2m, sizeof(double) * Q1 * c2); o += (long)Q1 * c2; }
+	if (g->pc > 0) { memcpy(out + o, b->Bn, sizeof(double) * g->pc * Q1); o += (long)g->pc * Q1; }
+	if (g->pc2 > 0 && Q2) { memcpy(out + o, b->Gn, sizeof(double) * g->pc2 * Q2); o += (long)g->pc2 * Q2; }
 	*off = o;
 }
 static long fit_len(const Net *g, int Q1, int Q2) {
 	long l = 9 + (long)g->n * Q1 + (long)Q1 * (Q2 ? Q2 : Q1) + Q1;
 	if (Q2) l += (long)g->n2 * Q2 + Q2;
 	if (g->bvar) l += (long)Q1 * (Q2 ? Q2 : Q1);
+	if (g->pc > 0) l += (long)g->pc * Q1;
+	if (g->pc2 > 0 && Q2) l += (long)g->pc2 * Q2;
 	return l + g->p + (long)g->p * g->p;
 }
 
@@ -1990,7 +2083,7 @@ STDLL stata_call(int argc, char *argv[]) {
 	if (code == 22) { int rc22 = dep_entry(); return rc22; }
 	if (code != 10) { SF_error("sbm_vem: unknown code (plugin and package versions do not match)\n"); return 198; }
 	{
-		ST_double v; int n, n2, directed, model, Qmin, Qmax, Q2min, Q2max, restarts, nthr, kind, dc, fast, ncov, bvar; unsigned long long seed; double s2fix;
+		ST_double v; int n, n2, directed, model, Qmin, Qmax, Q2min, Q2max, restarts, nthr, kind, dc, fast, ncov, bvar, pc, pc2; unsigned long long seed; double s2fix;
 		long i, j, ma = 0, mm = 0, cap, k, outn = 0, tot;
 		int *ar, *ac, *mr, *mc; double *av, *out; Net g; Rng rng; int ncol;
 		SF_vdata(1, 1, &v); if (v != SBM_PROTOCOL) { SF_error("sbm_vem: the model block is invalid (plugin and package versions do not match?)\n"); return 198; }
@@ -2009,9 +2102,9 @@ STDLL stata_call(int argc, char *argv[]) {
 		SF_vdata(1, 14, &v); Q2max = (int)v;
 		SF_vdata(1, 15, &v); bvar = ((int)v >> 1) & 1; dc = (int)v & 1;
 		SF_vdata(1, 16, &v); fast = (int)v;
-		SF_vdata(1, 17, &v); ncov = (int)v;
+		SF_vdata(1, 17, &v); ncov = (int)v % 100; pc = ((int)v / 100) % 100; pc2 = (int)v / 10000;
 		if (!kind) { n2 = n; Q2min = Q2max = 0; }
-		if (model < 0 || model > 4 || n < 2 || Qmin < 1 || Qmax < Qmin || Qmax > n || ncov < 0 || ncov > MAXCOV || L != HDR + (long)(1 + ncov) * n * n2) { SF_error("sbm_vem: the model block is invalid\n"); return 198; }
+		if (model < 0 || model > 4 || n < 2 || Qmin < 1 || Qmax < Qmin || Qmax > n || ncov < 0 || ncov > MAXCOV || (!kind && pc2 > 0) || L != HDR + (long)(1 + ncov) * n * n2 + (long)pc * n + (kind ? (long)pc2 * n2 : 0)) { SF_error("sbm_vem: the model block is invalid\n"); return 198; }
 		if (kind && (n2 < 2 || Q2min < 1 || Q2max < Q2min || Q2max > n2)) { SF_error("sbm_vem: the model block is invalid\n"); return 198; }
 		if (dc && ncov > 0 && model != 1) { SF_error("sbm_vem: degree correction with covariates is available for the Poisson model of one-mode networks\n"); return 198; }
 		if (bvar && model < 3 && (model != 2 || dc || ncov > 0 || s2fix > 0)) { SF_error("sbm_vem: block-specific variances need the Gaussian model without covariates and without a fixed variance\n"); return 198; }
@@ -2020,11 +2113,19 @@ STDLL stata_call(int argc, char *argv[]) {
 			bvar = 1;
 		}
 		if (dc && model != 1) { SF_error("sbm_vem: degree correction needs the Poisson model\n"); return 198; }
+		if ((pc > 0 || pc2 > 0) && (dc || bvar || model >= 3 || s2fix > 0)) { SF_error("sbm_vem: node covariates of the memberships are available for the Bernoulli, Poisson and Gaussian models without degree correction, block variances and fixed variance\n"); return 198; }
+		if ((pc > 0 && pc >= n) || (pc2 > 0 && pc2 >= n2)) { SF_error("sbm_vem: too many node covariates\n"); return 198; }
 		if (!sp_init()) return 909;
 		rng_seed(&rng, seed);
 		cap = 1024;
 		ar = malloc(sizeof(int) * cap); ac = malloc(sizeof(int) * cap); mr = malloc(sizeof(int) * cap); mc = malloc(sizeof(int) * cap); av = malloc(sizeof(double) * cap);
-		memset(&g, 0, sizeof(g)); g.kind = kind; g.n = n; g.n2 = n2; g.directed = kind ? 0 : directed; g.model = model; g.dc = dc; g.bvar = bvar; g.sigma2fix = s2fix; g.p = ncov;
+		memset(&g, 0, sizeof(g)); g.kind = kind; g.n = n; g.n2 = n2; g.directed = kind ? 0 : directed; g.model = model; g.dc = dc; g.bvar = bvar; g.sigma2fix = s2fix; g.p = ncov; g.pc = pc; g.pc2 = kind ? pc2 : 0;
+		if (pc > 0 || pc2 > 0) {
+			long b0 = HDR + (long)(1 + ncov) * n * n2;
+			g.Xn = pc > 0 ? malloc(sizeof(double) * (long)n * pc) : NULL; g.Xn2 = (kind && pc2 > 0) ? malloc(sizeof(double) * (long)n2 * pc2) : NULL;
+			for (i = 0; i < (long)n * pc; i++) { SF_vdata(1, (ST_int)(b0 + i + 1), &v); if (SF_is_missing(v)) { SF_error("sbm_vem: a node covariate has missing values\n"); return 198; } g.Xn[i] = (double)v; }
+			if (g.Xn2) for (i = 0; i < (long)n2 * pc2; i++) { SF_vdata(1, (ST_int)(b0 + (long)n * pc + i + 1), &v); if (SF_is_missing(v)) { SF_error("sbm_vem: a node covariate has missing values\n"); return 198; } g.Xn2[i] = (double)v; }
+		}
 		ncol = n2;
 		if (ncov > 0) {
 			long NN = (long)n * n2;
@@ -2105,7 +2206,7 @@ STDLL stata_call(int argc, char *argv[]) {
 		else for (k = Qmin; k <= Qmax; k++) tot += fit_len(&g, (int)k, 0);
 		out = malloc(sizeof(double) * tot);
 		if (!out) return 909;
-		g.greedy = ((fast & 2) && !g.nmiss && !g.p && ((kind && dc && model == 1) || (!kind && ((model == 0 && !dc) || (model == 1 && dc))))) ? 1 : 0;
+		g.greedy = ((fast & 2) && !g.nmiss && !g.p && !g.pc && !g.pc2 && ((kind && dc && model == 1) || (!kind && ((model == 0 && !dc) || (model == 1 && dc))))) ? 1 : 0;
 		fast &= 1;
 		if (fast && restarts > 2) restarts = 2;
 		rc = kind ? run_lbm(&g, Qmin, Qmax, Q2min, Q2max, restarts, nthr, fast, &rng, out) : run_sbm(&g, Qmin, Qmax, restarts, nthr, fast, &rng, out);
@@ -2115,6 +2216,7 @@ STDLL stata_call(int argc, char *argv[]) {
 		if (kind || directed) { csr_free(&g.ai); csr_free(&g.mi); }
 		if (bvar) { csr_free(&g.ao2); if (kind || directed) csr_free(&g.ai2); }
 		if (dc) { if (directed || kind) free(g.wi); free(g.wo); }
+		free(g.Xn); free(g.Xn2);
 		if (ncov > 0) { int a; free(g.Y); free(g.Mf); for (a = 0; a < ncov; a++) free(g.X[a]); free(g.X); free(g.sxy); free(g.sxx); free(g.Rres); }
 	}
 	return rc;
