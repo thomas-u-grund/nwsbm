@@ -7,8 +7,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- `nodecovariates()`, `nodecovariates2()` and `noconstant`: node variables shape the prior probability of the blocks (multinomial logit; R `sbm` `nodesCovariates`), one-mode and two-mode, also with dyadic covariates. ICL equals R `sbm` (fixtures `dev/ref/nc_*`, `cscripts/test_nwsbm_nodecov.do`). A constant is added unless `noconstant` is given (R takes the design as given). Plugin protocol 7.
+- Multipartite model and multiplex of two-mode layers: `nwsbm net1 net2 ..., groups(...)`, new native engine (plugin code 25, `native/sbm_multip.inc`), families bernoulli, poisson and gaussian (`blockvar`), directed and undirected one-mode networks, `estat icl`, `estat blocks`, `generate()`. ICL, memberships and block parameters agree with R `sbm` (GREMLINS) at fixed numbers of blocks (`dev/ref_multipartite.R`, `cscripts/test_nwsbm_multipartite.do`). The numbers of blocks are searched on the full grid, not by R's forward-backward path.
+
 ### Fixed
 
+- `nodisplay` no longer stops multiplex, dependent-layer and dynamic fits with an error.
 - The output of a multiplex Gaussian fit with one variance for all layers stopped with r(509) when the calling do-file had set `version 15` or older. It now runs under any version.
 
 ## [1.3.0] - 2026-12-07

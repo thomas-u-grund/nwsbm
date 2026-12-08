@@ -30,6 +30,11 @@ capture mata: mata drop sbm_checkvalues()
 capture mata: mata drop sbm_pushcov()
 capture mata: mata drop sbm_pushvar()
 capture mata: mata drop sbm_nodecov()
+capture mata: mata drop sbm_mp_reset()
+capture mata: mata drop sbm_mp_push()
+capture mata: mata drop SbmMPFit()
+capture mata: mata drop sbm_tg()
+capture mata: mata drop sbm_mpstore()
 capture mata: mata drop sbm_checkmodes()
 capture mata: mata drop SbmFitted()
 capture mata: mata drop SbmSimulate()
@@ -319,6 +324,155 @@ real scalar sbm_nodecov(string rowvector vn, real scalar nodes, real scalar kind
 	if (mode == 1) __nwsbm_xn = X
 	else __nwsbm_xn2 = X
 	return(0)
+}
+
+// ---- multipartite model and multiplex of bipartite networks (plugin code 25) ----
+// the data matrices of the networks are collected in the global __nwsbm_mpblob (row-major vectorisations) with their dimensions in __nwsbm_mpdim
+void sbm_mp_reset()
+{
+	external real colvector __nwsbm_mpblob
+	external real matrix __nwsbm_mpdim
+	__nwsbm_mpblob = J(0, 1, .)
+	__nwsbm_mpdim = J(0, 2, .)
+}
+
+void sbm_mp_push(real matrix y)
+{
+	external real colvector __nwsbm_mpblob
+	external real matrix __nwsbm_mpdim
+	__nwsbm_mpblob = __nwsbm_mpblob \ vec(y')
+	__nwsbm_mpdim = __nwsbm_mpdim \ (rows(y), cols(y))
+}
+
+// stores the hard membership (variable v) and the probabilities (v_p1 ...) of group k in the first rows of the data
+void sbm_mpstore(string scalar v, real scalar k)
+{
+	real matrix tau
+	real colvector h
+	real scalar i, q, n
+	tau = sbm_tg(k)
+	n = rows(tau)
+	h = J(n, 1, .)
+	for (i = 1; i <= n; i++) h[i] = (select(1..cols(tau), tau[i, .] :== max(tau[i, .])))[1]
+	st_store((1::n), v, h)
+	for (q = 1; q <= cols(tau); q++) st_store((1::n), v + "_p" + strofreal(q), tau[., q])
+}
+
+// membership probabilities of group k of the last multipartite fit
+real matrix sbm_tg(real scalar k)
+{
+	external real colvector __nwsbm_tgblob
+	external real matrix __nwsbm_tgdim
+	real scalar off, j
+	off = 0
+	for (j = 1; j < k; j++) off = off + __nwsbm_tgdim[j, 1] * __nwsbm_tgdim[j, 2]
+	return(colshape(__nwsbm_tgblob[(off + 1)::(off + __nwsbm_tgdim[k, 1] * __nwsbm_tgdim[k, 2])], __nwsbm_tgdim[k, 2]))
+}
+
+// n, qmin, qmax: row vectors with one entry per group; net: M x 4 (group A, group B, directed, family); fits the grid of numbers of blocks, sets the table
+// (Q_1 .. Q_K ICL J PL H npar) in <pre>tab, the block parameters of the networks (<pre>pi<m>, <pre>sg<m> with block variances), the variances <pre>s2 (1 x M),
+// the proportions and sizes of the groups (<pre>al<k>, <pre>bs<k>) of the selected cell; returns the row of the table of the selected cell
+real scalar SbmMPFit(real rowvector n, real rowvector qmin, real rowvector qmax, real matrix net, real scalar loops, real scalar bvar, real scalar seed, real scalar restarts, real scalar ord, string scalar pre)
+{
+	class SbmNat scalar nat
+	external real colvector __nwsbm_mpblob, __nwsbm_tgblob
+	external real matrix __nwsbm_mpdim, __nwsbm_tgdim
+	real scalar K, M, ncell, c, k, m, i, j, tot, off, reclen, best, bestoff, a, b, qa, qb, bi
+	real rowvector Q, s2, hs
+	real colvector blob, out, perm, h
+	real matrix tab, pm, tau, sb
+	real matrix Qs, permk
+
+	K = cols(n)
+	M = rows(net)
+	ncell = 1
+	for (k = 1; k <= K; k++) ncell = ncell * (qmax[k] - qmin[k] + 1)
+	Qs = J(ncell, K, .)
+	for (c = 1; c <= ncell; c++) {
+		j = c - 1
+		for (k = K; k >= 1; k--) {
+			Qs[c, k] = qmin[k] + mod(j, qmax[k] - qmin[k] + 1)
+			j = floor(j / (qmax[k] - qmin[k] + 1))
+		}
+	}
+	tot = 0
+	for (c = 1; c <= ncell; c++) {
+		reclen = 5 + K + sum(Qs[c, .])
+		for (k = 1; k <= K; k++) reclen = reclen + n[k] * Qs[c, k]
+		for (m = 1; m <= M; m++) reclen = reclen + Qs[c, net[m, 1]] * Qs[c, net[m, 2]] * (1 + bvar) + 1
+		tot = tot + reclen
+	}
+	blob = (SBM_PROTOCOL_NEEDED() \ K \ M \ seed \ restarts \ (loops + 2 * bvar) \ 0) \ n' \ qmin' \ qmax'
+	for (m = 1; m <= M; m++) blob = blob \ net[m, .]'
+	blob = blob \ __nwsbm_mpblob
+	nat.open()
+	out = nat.runraw(blob, tot, 25)
+	nat.close()
+	tab = J(ncell, K + 5, .)
+	off = 0
+	best = 1
+	bestoff = 0
+	for (c = 1; c <= ncell; c++) {
+		Q = out[(off + 6)::(off + 5 + K)]'
+		reclen = 5 + K + sum(Q)
+		for (k = 1; k <= K; k++) reclen = reclen + n[k] * Q[k]
+		for (m = 1; m <= M; m++) reclen = reclen + Q[net[m, 1]] * Q[net[m, 2]] * (1 + bvar) + 1
+		tab[c, .] = (Q, out[off + 1], out[off + 2], out[off + 3], out[off + 4], out[off + 5])
+		if (c == 1 | tab[c, K + 1] > tab[best, K + 1] + 1e-9) {
+			best = c
+			bestoff = off
+		}
+		off = off + reclen
+	}
+	Q = tab[best, 1..K]
+	off = bestoff + 5 + K
+	__nwsbm_tgblob = J(0, 1, .)
+	__nwsbm_tgdim = J(K, 2, .)
+	permk = J(K, max(Q), .)
+	for (k = 1; k <= K; k++) {
+		tau = colshape(out[(off + 1)::(off + n[k] * Q[k])], Q[k])
+		off = off + n[k] * Q[k]
+		__nwsbm_tgdim[k, .] = (n[k], Q[k])
+		hs = J(1, Q[k], 0)
+		for (i = 1; i <= n[k]; i++) {
+			bi = (select(1..Q[k], tau[i, .] :== max(tau[i, .])))[1]
+			hs[bi] = hs[bi] + 1
+		}
+		perm = ord ? order((-hs', (1::Q[k])), (1, 2)) : (1::Q[k])
+		permk[k, 1..Q[k]] = perm'
+		tau = tau[., perm]
+		hs = hs[perm]
+		__nwsbm_tgblob = __nwsbm_tgblob \ vec(tau')
+		st_matrix(pre + "bs" + strofreal(k), hs)
+	}
+	s2 = J(1, M, .)
+	for (m = 1; m <= M; m++) {
+		qa = Q[net[m, 1]]
+		qb = Q[net[m, 2]]
+		pm = colshape(out[(off + 1)::(off + qa * qb)], qb)
+		off = off + qa * qb
+		if (bvar) {
+			sb = colshape(out[(off + 1)::(off + qa * qb)], qb)
+			off = off + qa * qb
+		}
+		s2[m] = out[off + 1]
+		off = off + 1
+		// permute the blocks of the two groups (order of decreasing size)
+		pm = pm[permk[net[m, 1], 1..qa]', permk[net[m, 2], 1..qb]']
+		if (bvar) sb = sb[permk[net[m, 1], 1..qa]', permk[net[m, 2], 1..qb]']
+		st_matrix(pre + "pi" + strofreal(m), pm)
+		if (bvar) st_matrix(pre + "sg" + strofreal(m), sb)
+	}
+	for (k = 1; k <= K; k++) {
+		h = out[(off + 1)::(off + Q[k])]
+		off = off + Q[k]
+		h = h[permk[k, 1..Q[k]]']
+		st_matrix(pre + "al" + strofreal(k), h')
+	}
+	st_matrix(pre + "s2", s2)
+	st_matrix(pre + "tab", tab)
+	st_matrix(pre + "Q", Q)
+	return(best)
 }
 
 // inverse of a symmetric positive definite information matrix (missing matrix if it is singular)

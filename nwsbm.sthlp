@@ -29,10 +29,12 @@ two-mode (latent block) model.
 {synopthdr}
 {synoptline}
 {synopt :{opt block:s(#)}}fit exactly this number of blocks; two numbers, {cmd:blocks(}{it:#1 #2}{cmd:)}, for a two-mode network (blocks of mode 1 and of mode 2){p_end}
-{synopt :{opt maxb:locks(#)}}fit every number of blocks from {opt minblocks()} to this value (a positive integer) and select by ICL; default {cmd:min(10, actors)} when {opt blocks()} is not given; two
+{synopt :{opt maxb:locks(#)}}fit every number of blocks from {opt minblocks()} to this value (a positive integer) and select by ICL; default {cmd:min(10, actors)} when {opt blocks()}
+is not given; two
 numbers for a two-mode network (all pairs are fitted){p_end}
 {synopt :{opt minb:locks(#)}}smallest number of blocks fitted with {opt maxblocks()}; default {cmd:1}; two numbers for a two-mode network{p_end}
-{synopt :{opt mod:el(name)}}tie model: {cmd:bernoulli} (default; ties 0 or 1), {cmd:poisson} (non-negative integer counts), {cmd:zipoisson} (zero-inflated Poisson counts), {cmd:gaussian} (real values)
+{synopt :{opt mod:el(name)}}tie model: {cmd:bernoulli} (default; ties 0 or 1), {cmd:poisson} (non-negative integer counts), {cmd:zipoisson} (zero-inflated Poisson counts),
+{cmd:gaussian} (real values)
 or {cmd:zigaussian} (zero-inflated Gaussian){p_end}
 {synopt :{opt degree:corrected}}degree-corrected block model; with {cmd:model(poisson)}, one-mode and two-mode networks{p_end}
 {synopt :{opt sig:ma2(#)}}fix the variance of the Gaussian model; default: one common variance, estimated{p_end}
@@ -45,13 +47,18 @@ block parameters{p_end}
 {synopt :{opt absd:iff(varlist)}}covariates {it:|x_i - x_j|} from numeric node variables (one covariate per variable){p_end}
 {synopt :{opt sam:e(varlist)}}covariates {it:1(x_i = x_j)} from node variables (numeric or string){p_end}
 {synopt :{opt sign:eddiff(varlist)}}covariates {it:x_i - x_j} from numeric node variables; directed networks only{p_end}
+{synopt :{opt node:covariates(varlist)}}numeric node variables that shape the prior probability of the blocks (multinomial logit); one-mode and two-mode networks{p_end}
+{synopt :{opt nodecovariates2(varlist)}}the same for the second mode of a two-mode network (nodecovariates() then refers to the first mode){p_end}
+{synopt :{opt nocons:tant}}with {opt nodecovariates()}: no constant in the membership regression{p_end}
+{synopt :{opt gr:oups(labels)}}multipartite model: the group of actors of each network (see Multipartite networks){p_end}
 {synopt :{opt seed(#)}}random-number seed of the starts; default random{p_end}
 {synopt :{opt rest:arts(#)}}extra random starts per number of blocks, in addition to the spectral, split and merge starts; default {cmd:2} for the one-mode Bernoulli model without covariates, degree
 correction and {cmd:icl(exact)} with up to 500 actors; otherwise {cmd:10} for networks with up to 500 actors, {cmd:4} up to 1500, {cmd:2} above (and at most {cmd:4} for the Bernoulli model with
 covariates){p_end}
 {synopt :{opt thr:eads(#)}}number of threads; default {cmd:0}, one per core. The result does not depend on it{p_end}
 {synopt :{opt fast}}at most two random starts per number of blocks and no merge pass; faster, but less reliable{p_end}
-{synopt :{opt gen:erate(stub)}}save the memberships: {it:stub} holds the most probable block, {it:stub}{cmd:_p1}, {it:stub}{cmd:_p2}, ... the posterior membership probabilities (for a two-mode network
+{synopt :{opt gen:erate(stub)}}save the memberships: {it:stub} holds the most probable block, {it:stub}{cmd:_p1}, {it:stub}{cmd:_p2}, ... the posterior membership probabilities
+(for a two-mode network
 the block and probabilities of the node's own mode){p_end}
 {synopt :{opt replace}}allow {opt generate()} to overwrite existing variables{p_end}
 {synopt :{opt nodis:play}}suppress the output{p_end}
@@ -62,13 +69,15 @@ the block and probabilities of the node's own mode){p_end}
 
 {pstd}
 {cmd:nwsbm} fits stochastic block models (Holland, Laskey and Leinhardt 1983; Nowicki and Snijders 2001): every actor belongs to one of Q blocks, and the distribution of a tie depends only on the
-blocks of the two actors. For two-mode networks it fits the latent block model (Govaert and Nadif 2003), with its own blocks for the actors of each mode. The models are fitted by variational EM with a
+blocks of the two actors. For two-mode networks it fits the latent block model (Govaert and Nadif 2003), with its own blocks for the actors of each mode. The models are fitted by
+variational EM with a
 mean-field posterior for the memberships, as in the R packages {cmd:blockmodels} and {cmd:sbm} (Leger; Chiquet, Donnet and Barbillon), whose definitions of the objective and of the integrated
 classification likelihood (ICL) it follows. All computation runs in a compiled plugin.
 
 {pstd}
 {bf:Edge models.} With {cmd:model(bernoulli)} the tie probability of a pair depends on the two blocks; with {cmd:model(poisson)} the tie value is a count with a rate that depends on the two
-blocks; with {cmd:model(gaussian)} it is a normal variable whose mean depends on the two blocks and whose variance is common to all pairs (estimated, or fixed with {opt sigma2()}). With {opt blockvar}
+blocks; with {cmd:model(gaussian)} it is a normal variable whose mean depends on the two blocks and whose variance is common to all pairs (estimated, or fixed with {opt sigma2()}).
+With {opt blockvar}
 the Gaussian model has a variance for every pair of blocks (and so twice as many parameters); variances are bounded below by 0.001 times the variance of all ties, which keeps a block pair with very
 few ties from producing an infinite likelihood. Zero ties of a valued network count as observed zeros.
 
@@ -85,7 +94,8 @@ models as of the models without covariates (the R covariate models for the Berno
 
 {pstd}
 {it:Computing time and memory.} Covariates make the pair terms depend on the pair, so the plugin holds dense {it:n x n} matrices (about {it:8 (3 + p + 3T) n^2} bytes for {it:p} covariates and {it:T}
-threads) instead of the sparse adjacency lists. The Poisson and Gaussian models need {it:O(n^2 Q)} operations per sweep. The Bernoulli model needs {it:O(n^2 Q^2)} (one tabulated logistic term per pair
+threads) instead of the sparse adjacency lists. The Poisson and Gaussian models need {it:O(n^2 Q)} operations per sweep. The Bernoulli model needs {it:O(n^2 Q^2)} (one tabulated
+logistic term per pair
 and pair of blocks) and is the slowest: on one thread, 100 actors with {cmd:maxblocks(5)} take about 2 seconds and 200 actors about 6 seconds on a recent laptop; use more threads, {opt fast} or a
 smaller {opt maxblocks()}. A note is shown above 1000 actors; networks above about 3000 actors are refused.
 
@@ -119,11 +129,13 @@ unordered pairs when undirected, cells when two-mode) and {it:n} the number of a
 {pstd}
 The ICL printed by default is therefore the approximation of {cmd:blockmodels} and {cmd:sbm}: the expected complete-data log likelihood at the variational fit, penalised as for a BIC, with no entropy
 term and no prior on the parameters. It can prefer a different number of blocks than the exact ICL ({opt icl(exact)}, below); for the Lazega advice network the approximation selects 4 blocks and the
-exact ICL selects 6. The ICL of a given number of blocks depends slightly on the seed, because the variational fit can end in a slightly different local optimum (for 6 blocks on that network the value
+exact ICL selects 6. The ICL of a given number of blocks depends slightly on the seed, because the variational fit can end in a slightly different local optimum (for 6 blocks on
+that network the value
 differs in the second decimal between seeds); fix {opt seed()} to reproduce a table.
 
 {pstd}
-{opt icl(exact)} replaces it by the exact ICL with conjugate priors (Dirichlet(1) for the block proportions, Beta(1,1) for the tie probabilities of the Bernoulli model, the priors of R {cmd:greed} for
+{opt icl(exact)} replaces it by the exact ICL with conjugate priors (Dirichlet(1) for the block proportions, Beta(1,1) for the tie probabilities of the Bernoulli model, the priors
+of R {cmd:greed} for
 the degree-corrected Poisson model), evaluated at the most probable partition of every fitted Q, and selects Q by it. It is available for {cmd:model(bernoulli)} (one-mode networks), for
 {cmd:model(poisson)} (one-mode networks; with {opt degreecorrected} also two-mode networks) and for {cmd:model(gaussian)} with one common estimated variance (one-mode networks), without missing
 ties. No R package has the plain Poisson and the Gaussian model, so their priors are fixed here: a gamma prior with shape 1 and rate 1/{it:p} on every block-pair rate ({it:p} is the mean tie value),
@@ -134,11 +146,14 @@ model the value is that of R {cmd:greed} ({cmd:DcLbm}), which leaves the terms t
 
 {pstd}
 With covariates, {opt icl(exact)} is available for {cmd:model(gaussian)} with one common variance on one-mode networks: given the partition the model is a linear regression on the block-cell
-indicators and the covariates, and the block means (N(m0, s2)), the coefficients (N(0, s2 r_k), r_k the mean square of covariate k) and the variance (inverse-gamma(2, sample variance of the ties)) are
+indicators and the covariates, and the block means (N(m0, s2)), the coefficients (N(0, s2 r_k), r_k the mean square of covariate k) and the variance (inverse-gamma(2, sample
+variance of the ties)) are
 integrated out in closed form. There is no counterpart in R {cmd:sbm} or {cmd:greed}; the value is verified against a multivariate-normal marginal likelihood with numerical integration over the
 variance. The Bernoulli and Poisson covariate models are not available with {opt icl(exact)}: given the partition their likelihood (logistic or log-linear regression on the block indicators and
-covariates) has no conjugate prior, so the integral over the block parameters and coefficients has no closed form, and a Laplace approximation would be an approximation, not the exact criterion (it is
-not offered, since its error could not be checked against an exact value); use the default ICL there. {opt greedy} (with {opt icl(exact)}) searches for better partitions on the exact criterion, as the
+covariates) has no conjugate prior, so the integral over the block parameters and coefficients has no closed form, and a Laplace approximation would be an approximation, not the
+exact criterion (it is
+not offered, since its error could not be checked against an exact value); use the default ICL there. {opt greedy} (with {opt icl(exact)}) searches for better partitions on the
+exact criterion, as the
 hybrid search of {cmd:greed}: starting from the fitted partition of every number of blocks it moves single actors to other blocks as long as the exact ICL increases, and for every number of blocks it
 also tries the best merge of two blocks of the solution with one more block and keeps the better result. The memberships are then hard (probabilities 0 or 1) and the other criteria are evaluated at
 the hard partition. The exact ICL is never lower than without {opt greedy}.
@@ -159,17 +174,22 @@ Several one-mode networks on the same actors (all directed or all undirected) ar
 {opt dependent}] {opt seed(#)} {opt rest:arts(#)} {opt gen:erate(stub)} {opt replace}]
 
 {pstd}
-The layers share the blocks of the actors and are independent given the blocks; every layer has its own block parameter matrix (and, for the Gaussian family, its own variance). {opt model()} gives one
-family for all layers or one family per layer (for example {cmd:model(bernoulli poisson)}). The fit follows R {cmd:sbm} ({cmd:estimateMultiplexSBM} with independent layers): variational EM, ICL = PL -
+The layers share the blocks of the actors and are independent given the blocks; every layer has its own block parameter matrix (and, for the Gaussian family, its own variance).
+{opt model()} gives one
+family for all layers or one family per layer (for example {cmd:model(bernoulli poisson)}). The fit follows R {cmd:sbm} ({cmd:estimateMultiplexSBM} with independent layers):
+variational EM, ICL = PL -
 1/2 [sum over layers of (parameters x log of the number of observed pairs) + (Q - 1) log n], Q chosen by the largest ICL. {cmd:e(pi1)}, {cmd:e(pi2)}, ... are the block parameters of the layers,
 {cmd:e(sigma2)} the variances of the layers (0 for other families), {cmd:e(layers)} the number of layers; {cmd:estat icl} and {opt generate()} work, the other {cmd:estat} commands and {cmd:nwsbmplot}
 do not. As in {cmd:sbm}, the Poisson constant (sum of log y!) is not part of the multiplex log likelihood. Self-loops are ignored as in the one-layer fit; {opt selfloops} counts the diagonal as
-observed zeros, as {cmd:sbm} does, which makes the ICL equal to the one of {cmd:sbm}. {opt blockvar} gives every Gaussian layer a variance for every pair of blocks, as R {cmd:sbm} does (the default is
+observed zeros, as {cmd:sbm} does, which makes the ICL equal to the one of {cmd:sbm}. {opt blockvar} gives every Gaussian layer a variance for every pair of blocks, as R {cmd:sbm}
+does (the default is
 one variance per layer): the layer has twice as many parameters, {cmd:e(sigma2_1)}, {cmd:e(sigma2_2)}, ... hold the variances of the layers (laid out as {cmd:e(pi1)}, ...) and {cmd:e(sigma2)} the
 pooled residual variance of every layer; {cmd:estat simulate} and {cmd:estat gof} use them. {opt commonvar} (all layers Gaussian) gives all layers one common variance, estimated from the pooled
 residual sum of squares; its ICL is that of {cmd:blockmodels} (every parameter counted with the logarithm of the total number of observed pairs of all layers), and the memberships are clamped as in
-{cmd:blockmodels}. With {opt blockvar} or {opt commonvar} the diagonal is left out of the data unless {opt selfloops} is given; in the multiplex fit variances are bounded below by 1e-8 (the fit of one
-network bounds them by 0.001 times the variance of all ties, see above). {opt blockvar} and {opt commonvar} cannot be combined. {opt dependent} fits layers that are not independent given the blocks (R
+{cmd:blockmodels}. With {opt blockvar} or {opt commonvar} the diagonal is left out of the data unless {opt selfloops} is given; in the multiplex fit variances are bounded below by
+1e-8 (the fit of one
+network bounds them by 0.001 times the variance of all ties, see above). {opt blockvar} and {opt commonvar} cannot be combined. {opt dependent} fits layers that are not independent
+given the blocks (R
 {cmd:sbm} {cmd:estimateMultiplexSBM(dependent = TRUE)}, which uses {cmd:blockmodels}): exactly two Bernoulli layers, whose four joint tie patterns 00, 01, 10 and 11 have a probability for every pair
 of blocks ({cmd:e(pi00)}, {cmd:e(pi01)}, {cmd:e(pi10)}, {cmd:e(pi11)}; {cmd:e(pi1)} and {cmd:e(pi2)} are the marginal tie probabilities of the layers), or any number of Gaussian layers, with a mean
 vector for every pair of blocks ({cmd:e(pi1)}, {cmd:e(pi2)}, ...) and one covariance matrix of the layers for all pairs of blocks ({cmd:e(Sigma)}); other families and a different number of Bernoulli
@@ -179,6 +199,47 @@ logarithm of the number of observed pairs of all layers, and the covariance matr
 1e-10 times the largest one. {opt dependent} cannot be combined with {opt blockvar}, {opt commonvar} or {opt selfloops}; {cmd:estat fitted}, {cmd:simulate}, {cmd:gof} and {cmd:bootstrap} are not
 available after it ({cmd:estat icl}, {cmd:estat blocks} and {opt generate()} are). Not available: {opt degreecorrected}, {opt greedy}, covariates, {opt sigma2()}, {cmd:icl(exact)}, missing ties in a
 layer are treated as no tie in the starts but are skipped in the likelihood.
+
+
+{title:Node covariates for the blocks}
+
+{pstd}
+{opt nodecovariates(varlist)} lets numeric node variables change the prior probability that an actor belongs to a block (R {cmd:sbm} {cmd:nodesCovariates} of {cmd:estimateSimpleSBM} and
+{cmd:estimateBipartiteSBM}, which use {cmd:blockmodels} {cmd:membership_type = "SBM_node_covariates"}): the prior of actor i is a multinomial logit, softmax of x_i B with the last
+block as the reference,
+fitted by BFGS inside the EM, and the ICL counts (Q - 1) times the number of columns of x as parameters with the logarithm of the number of actors. For a two-mode network {opt nodecovariates()}
+belongs to mode 1 and {opt nodecovariates2()} to mode 2. R takes the design matrix as given (without a constant); nwsbm adds a constant unless {opt noconstant} is given, so to match R exactly give
+{opt noconstant} and a variable that is constant 1 yourself. {cmd:e(Bn)} (and {cmd:e(Bn2)}) hold the coefficients, one column per block except the last. Node covariates can be combined with dyadic
+covariates; they are not available in multiplex and dynamic fits and not with {opt degreecorrected}, {opt greedy} or {cmd:icl(exact)}. {cmd:estat gof}, {cmd:estat simulate} and {cmd:estat bootstrap}
+are not available after such a fit.
+
+
+{title:Multipartite networks}
+
+{pstd}
+Several networks between groups of actors are fitted as one model with shared blocks per group (R {cmd:sbm} {cmd:estimateMultipartiteSBM} and, for several two-mode layers on the same two groups,
+{cmd:estimateMultiplexSBM}; both use {cmd:GREMLINS}):
+
+{phang2}{cmd:nwsbm} {it:net1 net2} [...]{cmd:,} [{opt groups(labels)} {opt model(families)} {opt blocks(numlist)} {opt maxblocks(numlist)} {opt minblocks(numlist)} {opt selfloops} {opt blockvar}
+{opt seed(#)} {opt rest:arts(#)} {opt gen:erate(stub)} {opt replace}]
+
+{pstd}
+When any of the networks is two-mode the multipartite model is used. {opt groups()} has one entry per network: a label for a one-mode network (its actors form that group) and
+{it:label1}{cmd:/}{it:label2}
+for a two-mode network (mode 1 and mode 2). Without {opt groups()} all networks must be two-mode with the same actors in the same two modes. Actors of a group are identified by their position in the
+networks that contain it, so the networks must list them in the same order. {opt model()} gives one family or one family per network (bernoulli, poisson, gaussian); {opt blockvar} gives the Gaussian
+networks a variance for every pair of blocks as GREMLINS does. {opt blocks()}, {opt maxblocks()} and {opt minblocks()} take one number for all groups or one per group in the order
+of first appearance in
+{opt groups()}. All combinations between the minimum and the maximum are fitted (the default maximum is 6 blocks for two groups, 4 for three and 3 for more, at most the number of
+actors) and the combination with
+the largest ICL is selected; R searches the combinations by a forward-backward path and can stop earlier. A one-mode network counts its diagonal as observed zeros only with {opt selfloops} (R
+always does), directed networks are recognised by their flag. The ICL is that of GREMLINS (conditional likelihood plus marginal likelihood of the memberships, no entropy term).
+Results: {cmd:e(K)} (groups),
+{cmd:e(groups)}, {cmd:e(Q1)}, {cmd:e(Q2)}, ..., {cmd:e(alpha1)}, ... (block proportions), {cmd:e(blocksize1)}, ..., {cmd:e(pi1)}, {cmd:e(pi2)}, ... (block parameters of the networks),
+{cmd:e(sigma2)}, {cmd:e(ICLtable)} (every combination). {opt generate(stub)} creates {it:stub}{cmd:_}{it:group} and {it:stub}{cmd:_}{it:group}{cmd:_p}{it:q} in the first rows of
+the data. {cmd:estat icl} and
+{cmd:estat blocks} work; the other {cmd:estat} commands and {cmd:nwsbmplot} are not available. Options for a single network (degree correction, covariates, {opt dependent}, {opt commonvar}, ...) are
+not available.
 
 
 {title:Covariates with degree correction}
@@ -195,7 +256,8 @@ families.
 {title:Zero-inflated counts}
 
 {pstd}
-{cmd:model(zipoisson)} fits a zero-inflated Poisson block model to a network of counts (one-mode or two-mode); {cmd:model(zigaussian)} fits the zero-inflated Gaussian one, in which a tie that is not a
+{cmd:model(zipoisson)} fits a zero-inflated Poisson block model to a network of counts (one-mode or two-mode); {cmd:model(zigaussian)} fits the zero-inflated Gaussian one, in which
+a tie that is not a
 structural zero is normal with block mean and one common variance ({cmd:e(sigma2)}), with {cmd:e(pi)} holding the means: the tie between actors of blocks {it:q} and {it:l} is a structural zero with
 probability {it:z}({it:q},{it:l}) and otherwise a Poisson count with rate {it:lambda}({it:q},{it:l}). {cmd:e(pi)} holds the rates {it:lambda} and {cmd:e(zeroprob)} the structural-zero probabilities
 (undirected networks: symmetric matrices); the ICL counts two parameters per pair of blocks. The fit is variational EM (inner EM for every pair of blocks). There is no counterpart in R {cmd:sbm}; the
@@ -216,7 +278,8 @@ Waves of one binary network on the same actors, given in time order, are fitted 
 {pstd}
 Every actor follows a Markov chain over the blocks (transition matrix {cmd:e(trans)}, start distribution {cmd:e(alpha)}); the probability of a tie between two actors depends on their blocks at that
 time ({cmd:e(pi1)}, {cmd:e(pi2)}, ... for the waves; the same matrix in all waves with {opt fixedparam}). The fit follows R {cmd:dynsbm} (variational EM of Matias and Miele; ICL as in
-{cmd:select.dynsbm}), the number of blocks (default 2 to 4) is the one with the largest ICL. {opt generate(stub)} stores the most probable block of every actor in every wave as {it:stub1}, {it:stub2},
+{cmd:select.dynsbm}), the number of blocks (default 2 to 4) is the one with the largest ICL. {opt generate(stub)} stores the most probable block of every actor in every wave as
+{it:stub1}, {it:stub2},
 .... The default for {opt restarts()} is 25. Missing ties count as no tie. The other {cmd:estat} commands, {cmd:nwsbmplot} and the options for the one-network fit are not available after a dynamic
 fit.
 
@@ -231,7 +294,8 @@ fit.
 {p 8 16 2}{cmd:estat gof}[{cmd:,} {opt nsim(#)} {opt seed(#)} {opt map:members} {opt ppc}]{p_end}
 
 {pstd}
-{cmd:estat icl} lists the ICL, J, PL, H and number of parameters of every fitted Q (returned in {cmd:r(table)}); {cmd:estat blocks} lists size, proportion and within-block connectivity (two-mode: mean
+{cmd:estat icl} lists the ICL, J, PL, H and number of parameters of every fitted Q (returned in {cmd:r(table)}); {cmd:estat blocks} lists size, proportion and within-block
+connectivity (two-mode: mean
 tie value) of the blocks (returned in {cmd:r(blocks)}, {cmd:r(blocks2)}). {help nwsbmplot} draws the blocked adjacency matrix and the block graph.
 
 
@@ -246,7 +310,8 @@ misfit). {cmd:r(ppc)} holds the table. There is no counterpart in R {cmd:sbm}; t
 flagged). {cmd:estat fitted} stores the expected value of every tie under the fitted model (the membership probabilities times the block parameters, as R {cmd:sbm}'s {cmd:predict()}) as a valued
 network; {cmd:r(mean)} is the mean. {cmd:estat simulate} draws {opt nsim()} networks from the fitted model (blocks drawn from the estimated block proportions, or kept at the most probable blocks with
 {opt mapmembers}; ties from the Bernoulli, Poisson or Gaussian family with the estimated parameters) and stores them as {it:name} (one draw) or {it:name}_1, {it:name}_2, ... {cmd:estat gof} compares
-the observed network with {opt nsim()} (default 100) simulated ones in the mean tie value, the standard deviation and maximum of the out-strength (and in-strength if directed), the transitivity of the
+the observed network with {opt nsim()} (default 100) simulated ones in the mean tie value, the standard deviation and maximum of the out-strength (and in-strength if directed), the
+transitivity of the
 binary network (ties greater than 0) and, if directed, the reciprocity; it lists the observed value, the mean, standard deviation and 2.5 and 97.5 percent points of the simulated values and a
 two-sided Monte Carlo p-value, and returns them in {cmd:r(gof)}. These three commands are available after one-mode fits, also with degree correction, covariates (also with degree correction) and zero
 inflation (the actor weights of a degree-corrected fit are recomputed from the observed network; simulation draws ties from the structural-zero and count or Gaussian parts), and after multiplex
@@ -258,14 +323,17 @@ the fitted expectation. {cmd:estat gof, ppc} is also available after fits with d
 fit to a clustered network is flagged). It is not available after dynamic fits. {cmd:estat gof} needs a network without missing ties; {cmd:estat bootstrap} is also available after a one-mode fit with
 covariates (see below). {cmd:estat bootstrap} draws {opt reps()} (default 100) networks from the fitted model, fits the model with the same number of blocks to each (the memberships are estimated
 afresh, so their uncertainty is part of the variation), matches the blocks to the original ones and lists the bootstrap standard error and percentile limits of every block parameter {cmd:pi} and of
-the block proportions {cmd:alpha} (also in {cmd:r(se_pi)}, {cmd:r(lo_pi)}, {cmd:r(hi_pi)}, {cmd:r(se_alpha)}); it is available after one-mode fits (after a zero-inflated fit it also lists the standard
+the block proportions {cmd:alpha} (also in {cmd:r(se_pi)}, {cmd:r(lo_pi)}, {cmd:r(hi_pi)}, {cmd:r(se_alpha)}); it is available after one-mode fits (after a zero-inflated fit it
+also lists the standard
 errors of the structural-zero probabilities, {cmd:r(se_zeroprob)}). The simulation uses the point estimates (it is not a posterior predictive draw).
 
 
 {title:Not in this version}
 
 {pstd}
-Covariates with {opt blockvar} and degree correction with covariates for the Bernoulli and Gaussian families are not available.
+Covariates with {opt blockvar} and degree correction with covariates for the Bernoulli and Gaussian families are not available. Node covariates for the blocks do not work in
+multiplex, multipartite and
+dynamic fits. Dependent layers ({opt dependent}) exist for one-mode networks only. Multipartite fits do not search the numbers of blocks by a forward-backward path as R does but fit the full grid.
 
 
 {title:Examples}
@@ -298,7 +366,8 @@ Covariates with {opt blockvar} and degree correction with covariates for the Ber
 
 {pstd}
 Scalars: {cmd:e(N)} actors, {cmd:e(Q)} selected blocks (for a two-mode network {cmd:e(Q1)} and {cmd:e(Q2)}, {cmd:e(N1)} and {cmd:e(N2)} actors of the two modes; {cmd:e(Q)} equals {cmd:e(Q1)}),
-{cmd:e(ICL)}, {cmd:e(J)} (lower bound), {cmd:e(PL)}, {cmd:e(H)} (entropy of the memberships), {cmd:e(npar)}, {cmd:e(directed)}, {cmd:e(n_missing)} pairs with a missing tie, {cmd:e(sigma2)} (Gaussian),
+{cmd:e(ICL)}, {cmd:e(J)} (lower bound), {cmd:e(PL)}, {cmd:e(H)} (entropy of the memberships), {cmd:e(npar)}, {cmd:e(directed)}, {cmd:e(n_missing)} pairs with a missing tie,
+{cmd:e(sigma2)} (Gaussian),
 {cmd:e(ICLbm)} (with {cmd:icl(exact)}), {cmd:e(seed)}, {cmd:e(restarts)} (the number used), {cmd:e(ncov)} number of covariates.
 Macros: {cmd:e(cmd)}, {cmd:e(model)}, {cmd:e(network)}, {cmd:e(degreecorrected)}, {cmd:e(icltype)}, {cmd:e(covariates)} (names of the covariates), {cmd:e(blockvar)}, {cmd:e(greedy)},
 {cmd:e(membership)} ({cmd:SBM} directed, {cmd:SBM_sym} undirected, {cmd:LBM} two-mode, the names used by {cmd:blockmodels}). Multiplex fits: {cmd:e(layers)}, {cmd:e(layer_models)}, {cmd:e(networks)},
@@ -312,7 +381,8 @@ blocks, laid out as {cmd:e(pi)}; {cmd:e(sigma2)} is then the pooled residual var
 {cmd:e(pi01)}, {cmd:e(pi10)}, {cmd:e(pi11)} (two Bernoulli layers).
 
 {pstd}
-The membership probabilities are not stored in a Stata matrix (a matrix holds at most 800 rows in Stata BE); use {opt generate()}, also after a fit by typing {cmd:nwsbm, generate(}{it:stub}{cmd:)}. In
+The membership probabilities are not stored in a Stata matrix (a matrix holds at most 800 rows in Stata BE); use {opt generate()}, also after a fit by typing {cmd:nwsbm, generate(}{it:stub}{cmd:)}.
+In
 a two-mode network the nwcommands convention puts the columns of the wide matrix into mode 1.
 
 
@@ -361,7 +431,8 @@ library does not load either, use {cmd:nwinstall, buildmata(all)}. The build cle
 {title:Manual}
 
 {pstd}
-A user manual (PDF in the {cmd:manual} folder of the package source) is archived at Zenodo, {browse "https://doi.org/10.5281/zenodo.24398296":doi:10.5281/zenodo.24398296}, all versions. Please cite it
+A user manual (PDF in the {cmd:manual} folder of the package source) is archived at Zenodo, {browse "https://doi.org/10.5281/zenodo.24398296":doi:10.5281/zenodo.24398296}, all
+versions. Please cite it
 by that address and report the package version printed by {cmd:nwsbm version}.
 {p_end}
 
