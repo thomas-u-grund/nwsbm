@@ -1,4 +1,4 @@
-*! version 1.3.1  08dec2026 nwsbm_estat
+*! version 1.4.0  09dec2026 nwsbm_estat
 * Copyright (C) 2026 Thomas U. Grund. Part of nwsbm; GNU GPL-3 (see LICENSE).
 capture program drop nwsbm_estat
 program nwsbm_estat, rclass

@@ -30,7 +30,7 @@ b2  0.3680  0.4937
        b2_p2 |         34    .1482706    .3550066   .0029412   .9970588
 
 . nwsbm version
-nwsbm version 1.2.0, 06dec2026
+nwsbm version 1.4.0, 09dec2026
   status                  : stochastic block models (Bernoulli, Poisson, Gaussian, degree-
 > corrected, two-mode)
   license                 : GNU GPL-3

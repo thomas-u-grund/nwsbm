@@ -18,10 +18,14 @@ set linesize 200
 tempname fh
 local nwrap 0
 local nok 0
+local inside 0
 file open `fh' using "`lg'", read text
 file read `fh' line
 while r(eof) == 0 {
-	if substr(`"`macval(line)'"', 1, 2) == "> " & strpos(`"`macval(line)'"', "linesize_") == 0 & strpos(`"`macval(line)'"', "scratchpad") == 0 & strpos(`"`macval(line)'"', "nwsbm_tests") == 0 {
+	* only the output between the first nwsbm call and "log close" counts: the log header and footer print the (possibly long) path of the log file
+	if strpos(`"`macval(line)'"', ". nwwebuse lazega") > 0 local inside 1
+	if strpos(`"`macval(line)'"', ". log close lsz") > 0 local inside 0
+	if `inside' & substr(`"`macval(line)'"', 1, 2) == "> " & strpos(`"`macval(line)'"', "nwwebuse") == 0 {
 		local ++nwrap
 		di as error "wrapped line: `macval(line)'"
 	}

@@ -1,11 +1,12 @@
 # Changelog
 
-## [1.3.1] - 2026-12-08
+## [1.4.0] - 2026-12-09
 
-### Fixed
-- Help files: source lines longer than 200 characters are broken (the help Viewer cuts text from about column 245, so options tables and paragraphs ran together); the text is unchanged. No change to the code.
+Summary: node covariates of the block memberships, the multipartite model, and two-mode layers in the multiplex and dependent fits. nwsbm now covers all model configurations of R `sbm` 1.0.0 that are listed in the manual, with the deliberate deviations noted below.
 
-## [Unreleased]
+### Results that change
+
+None: all additions are opt-in and fits that ran under 1.3.1 give the same numbers.
 
 ### Added
 
@@ -19,6 +20,11 @@
 
 - `nodisplay` no longer stops multiplex, dependent-layer and dynamic fits with an error (tests `test_nwsbm_multiplex`, `test_nwsbm_dynnodisplay`).
 - The output of a multiplex Gaussian fit with one variance for all layers stopped with r(509) when the calling do-file had set `version 15` or older. It now runs under any version.
+
+## [1.3.1] - 2026-12-08
+
+### Fixed
+- Help files: source lines longer than 200 characters are broken (the help Viewer cuts text from about column 245, so options tables and paragraphs ran together); the text is unchanged. No change to the code.
 
 ## [1.3.0] - 2026-12-07
 

@@ -1,38 +1,5 @@
 . nwsbm g1 g2, model(gaussian) blockvar maxblocks(3) seed(1) nodisplay
 
-Multiplex stochastic block model, 2 layers (g1 g2), undirected
-Families:  gaussian gaussian                               Actors    =        40
-Gaussian variance: one for every pair of blocks and layer
-                                                           Blocks    =         2
-                                                           ICL       =  -2093.40
-                                                       Lower bound J =  -2051.60
-
---------------------------------------------------------------
-      Blocks |         ICL           J          PL  parameters
--------------+------------------------------------------------
-         1  |    -2749.41    -2736.09    -2736.09           4
-         2* |    -2093.40    -2051.60    -2051.60          13
-         3  |    -2114.15    -2030.55    -2030.55          26
---------------------------------------------------------------
-* selected by the largest ICL
-
-Block sizes:
-
-    b1  b2
-r1  20  20
-
-Block parameters of layer 1:
-
-         b1       b2
-b1   0.9817
-b2  -0.9416   0.9610
-
-Block parameters of layer 2:
-
-        b1      b2
-b1  1.9219
-b2  0.0485  1.9439
-
 . estat icl
 
 Model selection by the integrated classification likelihood, multiplex model
@@ -60,39 +27,6 @@ b1  2.467
 b2  2.494  1.930
 
 . nwsbm g1 g2, model(gaussian) commonvar maxblocks(3) seed(1) nodisplay
-
-Multiplex stochastic block model, 2 layers (g1 g2), undirected
-Families:  gaussian gaussian                               Actors    =        40
-Gaussian variance: one for all layers                      Variance  =     1.326
-                                                           Blocks    =         2
-                                                           ICL       =  -2488.68
-                                                       Lower bound J =  -2460.40
-
---------------------------------------------------------------
-      Blocks |         ICL           J          PL  parameters
--------------+------------------------------------------------
-         1  |    -2842.54    -2831.51    -2831.51           3
-         2* |    -2488.68    -2460.40    -2461.10           8
-         3  |    -2509.52    -2454.98    -2458.04          15
---------------------------------------------------------------
-* selected by the largest ICL
-
-Block sizes:
-
-    b1  b2
-r1  20  20
-
-Block parameters of layer 1:
-
-         b1       b2
-b1   0.9716
-b2  -0.9325   0.9510
-
-Block parameters of layer 2:
-
-        b1      b2
-b1  1.9121
-b2  0.0574  1.9339
 
 . display "commonvar: ICL " %9.2f e(ICL) ", Q = " e(Q)
 commonvar: ICL  -2488.68, Q = 2

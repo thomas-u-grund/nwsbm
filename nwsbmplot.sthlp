@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.3.1  08dec2026 author: Thomas Grund}{...}
+{* *! version 1.4.0  09dec2026 author: Thomas Grund}{...}
 
 
 {title:Title}
@@ -91,4 +91,4 @@ See {help nwsbm##plugin:compiled plugin and Mata library}, {help nwsbm##manual:m
 {help nwsbm}, {help nwplotmatrix}
 
 {hline}
-{pstd}{it:nwsbm version 1.3.1, 8 December 2026}{p_end}{* nwversion}
+{pstd}{it:nwsbm version 1.4.0, 9 December 2026}{p_end}{* nwversion}

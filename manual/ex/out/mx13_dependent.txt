@@ -1,37 +1,5 @@
 . nwsbm l1 l2, maxblocks(3) seed(1) nodisplay
 
-Multiplex stochastic block model, 2 layers (l1 l2), undirected
-Families:  bernoulli bernoulli                             Actors    =        40
-                                                           Blocks    =         2
-                                                           ICL       =   -837.20
-                                                       Lower bound J =   -815.38
-
---------------------------------------------------------------
-      Blocks |         ICL           J          PL  parameters
--------------+------------------------------------------------
-         1  |     -974.34     -967.68     -967.68           2
-         2* |     -837.20     -815.38     -815.38           7
-         3  |     -851.61     -807.79     -807.97          14
---------------------------------------------------------------
-* selected by the largest ICL
-
-Block sizes:
-
-    b1  b2
-r1  20  20
-
-Block parameters of layer 1:
-
-        b1      b2
-b1  0.5526
-b2  0.1150  0.4947
-
-Block parameters of layer 2:
-
-        b1      b2
-b1  0.5684
-b2  0.0900  0.5105
-
 . display "independent layers: ICL " %9.2f e(ICL) ", Q = " e(Q)
 independent layers: ICL   -837.20, Q = 2
 
@@ -109,36 +77,6 @@ b1  0.451
 b2  0.067  0.388
 
 . nwsbm g1 g2, model(gaussian) dependent blocks(2) seed(1) nodisplay
-
-Multiplex stochastic block model, 2 layers (g1 g2), undirected
-Families: gaussian gaussian                                Actors    =        40
-Layers dependent given the blocks                          Missing ties=         0
-                                                           Blocks    =         2
-                                                           ICL       =  -2125.35
-                                                       Lower bound J =  -2086.04
-
-Block sizes:
-
-    b1  b2
-r1  20  20
-
-Block parameters of layer 1:
-
-         b1       b2
-b1   0.9716
-b2  -0.9325   0.9510
-
-Block parameters of layer 2:
-
-        b1      b2
-b1  1.9121
-b2  0.0574  1.9339
-
-Covariance matrix of the layers (the same for all pairs of blocks):
-
-         g1       g2
-g1   0.2657
-g2  -0.0294   2.3504
 
 . matrix list e(Sigma), format(%7.3f)
 
