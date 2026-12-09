@@ -53,10 +53,22 @@ BEGIN
   EDIT ed_same 290 476 270 ., nomem
   TEXT tx_sdiff 20 502 260 ., label("Node variables: signed difference (directed):")
   EDIT ed_sdiff 290 502 270 ., nomem
-  GROUPBOX gb_out 10 532 560 64, label("Save results")
-  TEXT tx_gen 20 554 260 ., label("Stub for memberships and probabilities:")
-  EDIT ed_gen 290 554 110 ., nomem
-  CHECKBOX cx_repl 420 554 140 ., label("replace existing")
+  GROUPBOX gb_nc 10 532 560 120, label("Node covariates for the blocks (numeric node variables; not with degree correction)")
+  TEXT tx_nc 20 552 260 ., label("Variables (mode 1 of a two-mode network):")
+  EDIT ed_nc 290 552 270 ., nomem
+  TEXT tx_nc2 20 578 260 ., label("Variables of mode 2 (two-mode network):")
+  EDIT ed_nc2 290 578 270 ., nomem
+  CHECKBOX cx_noc 20 604 400 ., label("no constant in the membership regression")
+  GROUPBOX gb_mp 10 660 560 120, label("Several networks (multiplex, or multipartite with two-mode networks)")
+  TEXT tx_more 20 680 260 ., label("Further networks (names, blank = none):")
+  EDIT ed_more 290 680 270 ., nomem
+  TEXT tx_grp 20 706 260 ., label("Groups of the networks (e.g. a/b a/c a):")
+  EDIT ed_grp 290 706 270 ., nomem
+  TEXT tx_mpn 20 732 540 ., label("Several networks: the edge model is used for all of them; node covariates and dyadic covariates are not available.")
+  GROUPBOX gb_out 10 788 560 64, label("Save results")
+  TEXT tx_gen 20 810 260 ., label("Stub for memberships and probabilities:")
+  EDIT ed_gen 290 810 110 ., nomem
+  CHECKBOX cx_repl 420 810 140 ., label("replace existing")
 END
 
 SCRIPT dcon
@@ -133,6 +145,18 @@ BEGIN
 	if main.cx_bv & (main.ed_cov.isneq("") | main.ed_abs.isneq("") | main.ed_same.isneq("") | main.ed_sdiff.isneq("")) {
 		stopbox stop "Covariates cannot be combined with block-specific variances."
 	}
+	if main.cx_dc & (main.ed_nc.isneq("") | main.ed_nc2.isneq("")) {
+		stopbox stop "Node covariates cannot be combined with the degree-corrected model."
+	}
+	if main.cx_noc & main.ed_nc.iseq("") & main.ed_nc2.iseq("") {
+		stopbox stop "No constant needs node covariates."
+	}
+	if main.ed_grp.isneq("") & main.ed_more.iseq("") {
+		stopbox stop "Groups need several networks."
+	}
+	if main.ed_more.isneq("") & (main.cx_dc | main.ed_cov.isneq("") | main.ed_abs.isneq("") | main.ed_same.isneq("") | main.ed_sdiff.isneq("") | main.ed_nc.isneq("") | main.ed_nc2.isneq("")) {
+		stopbox stop "Several networks cannot be combined with degree correction or covariates."
+	}
 	if main.cx_greedy & main.cb_icl.isneq("exact") {
 		stopbox stop "The greedy search needs the exact ICL."
 	}
@@ -146,6 +170,9 @@ BEGIN
 		stopbox stop "replace needs a stub for the new variables."
 	}
 	put "nwsbm " main.cb_net
+	if main.ed_more.isneq("") {
+		put " " main.ed_more
+	}
 	put ","
 	if main.ed_blocks.isneq("") {
 		put " blocks(" main.ed_blocks ")"
@@ -200,6 +227,18 @@ BEGIN
 	}
 	if main.ed_sdiff.isneq("") {
 		put " signeddiff(" main.ed_sdiff ")"
+	}
+	if main.ed_nc.isneq("") {
+		put " nodecovariates(" main.ed_nc ")"
+	}
+	if main.ed_nc2.isneq("") {
+		put " nodecovariates2(" main.ed_nc2 ")"
+	}
+	if main.cx_noc {
+		put " noconstant"
+	}
+	if main.ed_grp.isneq("") {
+		put " groups(" main.ed_grp ")"
 	}
 	if main.ed_gen.isneq("") {
 		put " generate(" main.ed_gen ")"

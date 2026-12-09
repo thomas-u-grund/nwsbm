@@ -242,6 +242,18 @@ the data. {cmd:estat icl} and
 not available.
 
 
+{title:Dependent layers with two-mode networks}
+
+{pstd}
+{opt dependent} also accepts several two-mode networks on the same two groups of actors (R {cmd:sbm} {cmd:estimateMultiplexSBM(dependent = TRUE)} with bipartite layers, the latent block versions of
+{cmd:blockmodels}): exactly two Bernoulli layers ({cmd:e(pi00)}, {cmd:e(pi01)}, {cmd:e(pi10)}, {cmd:e(pi11)}) or any number of Gaussian layers ({cmd:e(pi1)}, ..., {cmd:e(Sigma)}). Give the numbers
+of blocks of mode 1 and mode 2, {cmd:blocks(}{it:#1 #2}{cmd:)}; all pairs between {opt minblocks()} and {opt maxblocks()} are fitted (default maximum {cmd:min(4, actors)} per
+mode). The ICL is that of
+{cmd:blockmodels}; for Gaussian layers its quadratic mean term leaves out the pairs of actors with the same position in both modes, as {cmd:blockmodels} does for two-mode data.
+{opt groups()}, {opt blockvar},
+{opt commonvar} and {opt selfloops} are not available with {opt dependent}. {cmd:estat icl} and {opt generate()} work.
+
+
 {title:Covariates with degree correction}
 
 {pstd}
@@ -333,7 +345,7 @@ errors of the structural-zero probabilities, {cmd:r(se_zeroprob)}). The simulati
 {pstd}
 Covariates with {opt blockvar} and degree correction with covariates for the Bernoulli and Gaussian families are not available. Node covariates for the blocks do not work in
 multiplex, multipartite and
-dynamic fits. Dependent layers ({opt dependent}) exist for one-mode networks only. Multipartite fits do not search the numbers of blocks by a forward-backward path as R does but fit the full grid.
+dynamic fits. Multipartite fits do not search the numbers of blocks by a forward-backward path as R does but fit the full grid.
 
 
 {title:Examples}

@@ -36,3 +36,8 @@
 - Multipartite fits (`native/sbm_multip.inc`, plugin code 25) fit the full grid of block numbers. R searches by a forward-backward path and can stop at fewer blocks than the ICL optimum; compare with R at fixed numbers of blocks (`nbBlocksRange = c(Q, Q)`).
 - Actors of a group are matched across networks by position, not by name. R treats a one-mode diagonal as observed zeros; use `selfloops` to match.
 - After changing `unw_sbm.do` rebuild the mlib with Stata 17 (`lib/build.do`); after changing the plugin source `rm` the old plugin first.
+
+## Two-mode dependent multiplex (plugin code 23)
+
+- The Gaussian PL of `blockmodels` for two-mode data uses the ones matrix with its diagonal removed (`MonesZ`, even for rectangular data) in the quadratic mean term; nwsbm reproduces this so that the ICL equals R. The covariance of the soft-mean residual and the penalty (L^2 covariance parameters) are as in the one-mode engine.
+- The block-count search of R's dependent models explores a path (`nbBlocksRange` is a scalar range `c(min, max)` there, not a list); compare at the numbers of blocks R selects.

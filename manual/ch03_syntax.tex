@@ -10,6 +10,8 @@
 nwsbm netname [, options]
 nwsbm net1 net2 [net3 ...] [, options]      (multiplex: layers on the same actors;
                                              options blockvar, commonvar, dependent)
+nwsbm net1 net2 [...], groups(a/b a/c a) [options]  (multipartite: networks between groups of actors;
+                                             several two-mode networks need no groups())
 nwsbm wave1 wave2 [wave3 ...], dynamic [options]   (dynamic: waves of one binary network)
 nwsbm [, generate(stub) replace]            (replay after a fit)
 nwsbm version
@@ -39,7 +41,7 @@ Option & Meaning\\
 \opt{sigma2(\#)} & fix the variance of the Gaussian model; default: one common variance, estimated\\
 \opt{blockvar} & Gaussian model with a variance for every pair of blocks; in a multiplex fit every Gaussian layer gets such variances (section~\ref{sec:multivar})\\
 \opt{commonvar} & multiplex fit with Gaussian layers: one variance for all layers\\
-\opt{dependent} & multiplex fit: layers that are not independent given the blocks; exactly two Bernoulli layers, or any number of Gaussian layers\\
+\opt{dependent} & multiplex fit: layers that are not independent given the blocks; exactly two Bernoulli layers, or any number of Gaussian layers; one-mode or two-mode layers\\
 \opt{icl(type)} & \opt{blockmodels} (default) or \opt{exact}, the exact ICL with conjugate priors of \greed{}\\
 \opt{greedy} & with \opt{icl(exact)}: improve the partitions by node swaps and merges on the exact ICL\\
 \opt{orderblocks} & number the blocks by decreasing size\\
@@ -47,6 +49,10 @@ Option & Meaning\\
 \opt{absdiff(varlist)} & covariates $|x_i-x_j|$ from numeric node variables\\
 \opt{same(varlist)} & covariates $1(x_i=x_j)$ from node variables (numeric or string)\\
 \opt{signeddiff(varlist)} & covariates $x_i-x_j$ from numeric node variables; directed networks only\\
+\opt{nodecovariates(varlist)} & numeric node variables that shape the prior probability of the blocks (multinomial logit), one-mode and two-mode networks (section~\ref{sec:nodecov})\\
+\opt{nodecovariates2(varlist)} & the same for mode 2 of a two-mode network (\opt{nodecovariates()} then refers to mode 1)\\
+\opt{noconstant} & with \opt{nodecovariates()}: no constant in the membership regression\\
+\opt{groups(labels)} & multipartite model: the group of actors of each network (section~\ref{sec:multipartite})\\
 \opt{seed(\#)} & random-number seed of the starts; default random\\
 \opt{restarts(\#)} & extra random starts per number of blocks (in addition to the spectral, split and merge starts); default 2 for the plain one-mode Bernoulli model with up to 500 actors, 10 for the other models with up to 500 actors, 4 up to 1500, 2 above (at most 4 for the Bernoulli model with covariates)\\
 \opt{threads(\#)} & number of threads; default 0, one per core; the result does not depend on it\\

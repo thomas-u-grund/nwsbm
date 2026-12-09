@@ -42,6 +42,7 @@ capture mata: mata drop SbmStats()
 capture mata: mata drop SbmBoot()
 capture mata: mata drop SbmMultiFit()
 capture mata: mata drop SbmMultiDepFit()
+capture mata: mata drop SbmDep2Fit()
 capture mata: mata drop sbm_matchperm()
 capture mata: mata drop SbmDynFit()
 capture mata: mata drop SbmPPC()
@@ -1232,6 +1233,83 @@ real scalar SbmMultiDepFit(real matrix ycat, real scalar directed, real scalar k
 	st_matrix(alphaname, alv)
 	st_matrix(sizename, hs)
 	return(qq)
+}
+
+// dependent multiplex of two-mode layers (plugin code 23): ycat = (Y1, Y2, ...) with n1 rows (mode 1) and n2 columns per layer
+real scalar SbmDep2Fit(real matrix ycat, real scalar L, real scalar kind, real rowvector q1r, real rowvector q2r, real scalar seed, real scalar restarts,
+	string scalar tabname, string scalar pre, string scalar al1name, string scalar al2name, string scalar size1name, string scalar size2name)
+{
+	class SbmNat scalar nat
+	external real matrix __nwsbm_tau, __nwsbm_tau2
+	real scalar n1, n2, l, a, b, tot, off, best, i, k, mx, nk, cells, c, Q1, Q2, ncell
+	real colvector blob, out
+	real matrix tab, t1, t2, Sg
+	real rowvector h1, h2, alv1, alv2
+
+	n1 = rows(ycat)
+	n2 = cols(ycat) / L
+	nk = kind == 0 ? 4 : L
+	blob = (SBM_PROTOCOL_NEEDED() \ n1 \ n2 \ L \ q1r[1] \ q1r[2] \ q2r[1] \ q2r[2] \ seed \ restarts \ kind)
+	for (l = 1; l <= L; l++) blob = blob \ vec(ycat[., ((l - 1) * n2 + 1)..(l * n2)]')
+	tot = 0
+	for (a = q1r[1]; a <= q1r[2]; a++) for (b = q2r[1]; b <= q2r[2]; b++) tot = tot + 7 + n1 * a + n2 * b + nk * a * b + (kind == 1 ? L * L : 0) + a + b
+	nat.open()
+	out = nat.runraw(blob, tot, 23)
+	nat.close()
+	ncell = (q1r[2] - q1r[1] + 1) * (q2r[2] - q2r[1] + 1)
+	tab = J(ncell, 7, .)
+	off = 0
+	best = .
+	mx = -1e300
+	c = 0
+	for (a = q1r[1]; a <= q1r[2]; a++) for (b = q2r[1]; b <= q2r[2]; b++) {
+		c++
+		tab[c, .] = (a, b, out[off + 1], out[off + 2], out[off + 3], out[off + 4], out[off + 5])
+		if (out[off + 1] > mx + 1e-9 * abs(mx)) {
+			mx = out[off + 1]
+			best = c
+		}
+		off = off + 7
+		if (c == best) t1 = colshape(out[(off + 1)::(off + n1 * a)], a)
+		off = off + n1 * a
+		if (c == best) t2 = colshape(out[(off + 1)::(off + n2 * b)], b)
+		off = off + n2 * b
+		if (c == best) {
+			for (l = 1; l <= nk; l++) {
+				st_matrix(pre + strofreal(kind == 0 ? l - 1 : l), colshape(out[(off + 1)::(off + a * b)], b))
+				off = off + a * b
+			}
+			if (kind == 1) {
+				st_matrix(pre + "S", colshape(out[(off + 1)::(off + L * L)], L))
+				off = off + L * L
+			}
+			alv1 = out[(off + 1)::(off + a)]'
+			off = off + a
+			alv2 = out[(off + 1)::(off + b)]'
+			off = off + b
+		}
+		else off = off + nk * a * b + (kind == 1 ? L * L : 0) + a + b
+	}
+	Q1 = tab[best, 1]
+	Q2 = tab[best, 2]
+	__nwsbm_tau = t1
+	__nwsbm_tau2 = t2
+	h1 = J(1, Q1, 0)
+	h2 = J(1, Q2, 0)
+	for (i = 1; i <= n1; i++) {
+		k = (select(1..Q1, t1[i, .] :== max(t1[i, .])))[1]
+		h1[k] = h1[k] + 1
+	}
+	for (i = 1; i <= n2; i++) {
+		k = (select(1..Q2, t2[i, .] :== max(t2[i, .])))[1]
+		h2[k] = h2[k] + 1
+	}
+	st_matrix(tabname, tab)
+	st_matrix(al1name, alv1)
+	st_matrix(al2name, alv2)
+	st_matrix(size1name, h1)
+	st_matrix(size2name, h2)
+	return(best)
 }
 
 real scalar SbmDynFit(real matrix ycat, real scalar directed, real scalar T, real scalar qmin, real scalar qmax, real scalar seed, real scalar restarts, real scalar fixedp,

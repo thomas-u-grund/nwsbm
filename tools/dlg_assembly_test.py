@@ -16,6 +16,13 @@ STATA = "/Applications/Stata 17.0/StataBE.app/Contents/MacOS/StataBE"
 
 # dialog -> [(case id, setup statements, expected command)]; the expected text is compared after collapsing blanks
 CASES = {
+    "nwsbm": [
+        ("default", ['call main.cb_net.setvalue "w1"'], "nwsbm w1,"),
+        ("node covariates", ['call main.cb_net.setvalue "w1"', 'call main.ed_nc.setvalue "age income"', 'call main.ed_nc2.setvalue "z"', 'call main.cx_noc.seton'],
+         "nwsbm w1, nodecovariates(age income) nodecovariates2(z) noconstant"),
+        ("multipartite", ['call main.cb_net.setvalue "w1"', 'call main.ed_more.setvalue "w2 w3"', 'call main.ed_grp.setvalue "a/b a/c a"', 'call main.ed_maxb.setvalue "3"'],
+         "nwsbm w1 w2 w3, maxblocks(3) groups(a/b a/c a)"),
+    ],
     "nwsbmplot": [
         ("default", [], "nwsbmplot,"),
         ("graph options", ['call main.cb_type.setvalue "expected"', 'call main.ed_name.setvalue "g1"', 'call main.fi_save.setvalue "g1"', 'call main.fi_exp.setvalue "g1.png"'],
