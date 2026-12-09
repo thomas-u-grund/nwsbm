@@ -28,3 +28,16 @@
 - **`selfloops` in a multiplex fit is overwritten by `_nwsyntax`.** The core's `_nwsyntax` sets the local `selfloops` to the property of the network ("true"/"false"), which hides the option the user typed. `_nwsbm_multiplex` therefore reads the option before calling `_nwsyntax` (`userloops`); the diagonal is left out unless `selfloops` is given (nwsbm 1.3.0; versions up to 1.2.1 always counted it as observed zeros, contradicting the help). Core `_nwsyntax` has the option `keeploops` for this since core 3.50.0.
 - **Multiplex Gaussian layers: variances differ between R functions.** `sbm::estimateMultiplexSBM(dependent = FALSE)` goes through GREMLINS (one variance per block pair and layer, 2 parameters per block pair, one log(number of observed pairs) per layer): nwsbm `blockvar`. blockmodels `BM_gaussian_multivariate_independent` has one variance per layer (nwsbm default of the multiplex fit); `..._homoscedastic` has one variance for all layers, ICL with one log of the total number of observed pairs (nwsbm `commonvar`). The blockmodels models clamp tau into [0.1/n, 1 - 0.1/n]; without that clamp the variance differs by 0.7 percent and the ICL by 28 units at n = 90 (`bclamp` in `sbm_multi.inc`). GREMLINS clamps at machine epsilon.
 - **Gaussian multiplex means were clamped at 1e-9 before 1.3.0** (`mclamp` treated the Gaussian family like Poisson); a block mean below zero was forced to 1e-9. Fixed (Results that change for Gaussian multiplex fits with negative or zero block means).
+
+## Node covariates, multipartite engine (plugin protocol 7)
+
+- nwsbm adds a constant to the membership regression of `nodecovariates()` unless `noconstant` is given; R `sbm` uses the design matrix as given. To reproduce R, pass `noconstant` and your own column of ones.
+- `_nwsyntax` (core) overwrites the locals `selfloops`, `nodes`, `directed` and others; keep user options in locals of your own before calling it in a loop.
+- Multipartite fits (`native/sbm_multip.inc`, plugin code 25) fit the full grid of block numbers. R searches by a forward-backward path and can stop at fewer blocks than the ICL optimum; compare with R at fixed numbers of blocks (`nbBlocksRange = c(Q, Q)`).
+- Actors of a group are matched across networks by position, not by name. R treats a one-mode diagonal as observed zeros; use `selfloops` to match.
+- After changing `unw_sbm.do` rebuild the mlib with Stata 17 (`lib/build.do`); after changing the plugin source `rm` the old plugin first.
+
+## Two-mode dependent multiplex (plugin code 23)
+
+- The Gaussian PL of `blockmodels` for two-mode data uses the ones matrix with its diagonal removed (`MonesZ`, even for rectangular data) in the quadratic mean term; nwsbm reproduces this so that the ICL equals R. The covariance of the soft-mean residual and the penalty (L^2 covariance parameters) are as in the one-mode engine.
+- The block-count search of R's dependent models explores a path (`nbBlocksRange` is a scalar range `c(min, max)` there, not a list); compare at the numbers of blocks R selects.

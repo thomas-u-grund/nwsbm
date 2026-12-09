@@ -21,6 +21,8 @@ f lib/plugins/windows/sbm_vem_windows.plugin
 f lib/plugins/unix/sbm_vem_unix.plugin
 f native/sbm_vem.c
 f native/sbm_dyn.inc
+f native/sbm_multidep2.inc
+f native/sbm_multip.inc
 f native/sbm_multi.inc
 f native/sbm_multidep.inc
 f native/Makefile

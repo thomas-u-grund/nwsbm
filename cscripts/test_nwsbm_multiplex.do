@@ -61,6 +61,31 @@ capture nwsbm g1 small, maxblocks(2)
 if _rc != 198 local fail = `fail' + 1
 capture nwsbm g1 g2, degreecorrected maxblocks(2)
 if _rc != 198 local fail = `fail' + 1
+* nodisplay in multiplex, dependent multiplex and dynamic fits: no output, results unchanged
+capture noisily quietly nwsbm g1 g2, blocks(2) seed(3) nodisplay
+if _rc != 0 local fail = `fail' + 1
+capture noisily quietly nwsbm g1 g2, model(bernoulli bernoulli) dependent blocks(2) seed(3) nodisplay
+if _rc != 0 local fail = `fail' + 1
+tempfile nd
+capture log close _nd
+log using `nd', text name(_nd)
+nwsbm g1 g2, blocks(2) seed(3) nodisplay
+nwsbm g1 g2, model(bernoulli bernoulli) dependent blocks(2) seed(3) nodisplay
+log close _nd
+tempname fh
+file open `fh' using `nd', read text
+local nlines 0
+file read `fh' line
+while r(eof) == 0 {
+	if strpos(`"`line'"', "Multiplex stochastic") local ++nlines
+	file read `fh' line
+}
+file close `fh'
+if `nlines' != 0 {
+	di as error "nodisplay still prints the multiplex header"
+	local fail = `fail' + 1
+}
+else di as result "PASS nodisplay in multiplex fits"
 if `fail' == 0 di as result "PASS multiplex agrees with R sbm"
 else {
 	di as error "FAIL: `fail' fixtures differ"

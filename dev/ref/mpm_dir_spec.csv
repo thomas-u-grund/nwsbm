@@ -1,0 +1,3 @@
+"net","model","rg","cg","dir"
+1,"poisson","A","A",TRUE
+2,"gaussian","A","B",FALSE

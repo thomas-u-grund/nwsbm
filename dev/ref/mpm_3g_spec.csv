@@ -1,0 +1,4 @@
+"net","model","rg","cg","dir"
+1,"bernoulli","A","B",FALSE
+2,"poisson","A","C",FALSE
+3,"bernoulli","A","A",FALSE

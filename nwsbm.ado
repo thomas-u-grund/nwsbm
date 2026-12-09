@@ -25,8 +25,8 @@ program nwsbm, eclass
 		else _nwsbm_display
 		exit
 	}
-	syntax anything(name=netname) [, BLOCKs(numlist integer >=1 max=2) MAXBlocks(numlist integer >=0 max=2) MINBlocks(numlist integer >=1 max=2) ///
-		MODel(string) DYNamic FIXEDparam SELFloops DEGREEcorrected SIGma2(real -1) SEED(string) RESTarts(integer -999) THReads(integer 0) FAST GREEDY BLOCKVar COMMONvar DEPendent ICL(string) COVariates(string) ABSDiff(string) SAMe(string) SIGNeddiff(string) ORDERblocks GENerate(string) replace noDISplay]
+	syntax anything(name=netname) [, BLOCKs(numlist integer >=1 max=8) MAXBlocks(numlist integer >=0 max=8) MINBlocks(numlist integer >=1 max=8) ///
+		MODel(string) DYNamic FIXEDparam SELFloops DEGREEcorrected SIGma2(real -1) SEED(string) RESTarts(integer -999) THReads(integer 0) FAST GREEDY BLOCKVar COMMONvar DEPendent ICL(string) COVariates(string) ABSDiff(string) SAMe(string) SIGNeddiff(string) ORDERblocks GENerate(string) replace noDISplay NODEcovariates(string) NODEcovariates2(string) NOCONStant GRoups(string)]
 	if "`commonvar'" != "" & `: word count `netname'' < 2 {
 		di as error "commonvar needs a multiplex fit (several networks)"
 		exit 198
@@ -40,19 +40,50 @@ program nwsbm, eclass
 			di as error "fixedparam needs the option dynamic"
 			exit 198
 		}
-		if `: word count `netname'' < 2 | "`degreecorrected'`greedy'`blockvar'`commonvar'`dependent'`covariates'`absdiff'`same'`signed'`fast'`selfloops'`orderblocks'" != "" | "`icl'" == "exact" | `sigma2' != -1 | ("`model'" != "" & "`model'" != "bernoulli") {
+		if `: word count `netname'' < 2 | "`degreecorrected'`greedy'`blockvar'`commonvar'`dependent'`covariates'`absdiff'`same'`signed'`fast'`selfloops'`orderblocks'`nodecovariates'`nodecovariates2'`noconstant'`groups'" != "" | "`icl'" == "exact" | `sigma2' != -1 | ("`model'" != "" & "`model'" != "bernoulli") {
 			di as error "{p 0 0 2}dynamic needs two or more binary networks (the waves, in time order) and takes only blocks(), maxblocks(), minblocks(), fixedparam, seed(), restarts(), generate() and replace.{p_end}"
 			exit 198
 		}
-		_nwsbm_dynamic `netname', blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') seed(`seed') restarts(`restarts') generate(`generate') `replace' `fixedparam'
+		_nwsbm_dynamic `netname', blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') seed(`seed') restarts(`restarts') generate(`generate') `replace' `fixedparam' `display'
 		exit
 	}
+	if "`groups'" != "" & `: word count `netname'' < 2 {
+		di as error "groups() needs several networks (a multipartite fit)"
+		exit 198
+	}
 	if `: word count `netname'' > 1 {
-		if "`degreecorrected'`greedy'`covariates'`absdiff'`same'`signed'`fast'" != "" | "`icl'" == "exact" | `sigma2' != -1 {
-			di as error "{p 0 0 2}a multiplex fit (several networks) does not take degreecorrected, greedy, covariates(), absdiff(), same(), signed, fast, sigma2() or icl(exact).{p_end}"
+		* two-mode networks or groups(): the multipartite model (networks between groups of actors)
+		local __anytwo 0
+		* _nwsyntax (core) overwrites the local selfloops with a property of the network
+		local __uloops = ("`selfloops'" == "selfloops")
+		local __allnets "`netname'"
+		foreach __net of local __allnets {
+			_nwsyntax `__net', max(1)
+			if "`is2mode'" == "true" local __anytwo 1
+		}
+		local selfloops = cond(`__uloops', "selfloops", "")
+		local netname "`__allnets'"
+		if `__anytwo' & "`dependent'" != "" {
+			if "`groups'`degreecorrected'`greedy'`covariates'`absdiff'`same'`signed'`fast'`nodecovariates'`nodecovariates2'`noconstant'`commonvar'`blockvar'`selfloops'" != "" | "`icl'" == "exact" | `sigma2' != -1 {
+				di as error "{p 0 0 2}a dependent multiplex fit of two-mode layers does not take groups(), degreecorrected, greedy, covariates(), absdiff(), same(), signed, fast, nodecovariates(), commonvar, blockvar, selfloops, sigma2() or icl(exact).{p_end}"
+				exit 198
+			}
+			_nwsbm_mpdep `netname', blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') model(`model') seed(`seed') restarts(`restarts') generate(`generate') `replace' `display'
+			exit
+		}
+		if `__anytwo' | "`groups'" != "" {
+			if "`degreecorrected'`greedy'`covariates'`absdiff'`same'`signed'`fast'`nodecovariates'`nodecovariates2'`noconstant'`commonvar'`dependent'" != "" | "`icl'" == "exact" | `sigma2' != -1 {
+				di as error "{p 0 0 2}a multipartite fit (two-mode layers or groups()) does not take degreecorrected, greedy, covariates(), absdiff(), same(), signed, fast, nodecovariates() (R sbm has no membership covariates for several networks), commonvar, dependent, sigma2() or icl(exact).{p_end}"
+				exit 198
+			}
+			_nwsbm_mpart `netname', groups(`groups') blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') model(`model') seed(`seed') restarts(`restarts') generate(`generate') `replace' `orderblocks' `selfloops' `blockvar' `display'
+			exit
+		}
+		if "`degreecorrected'`greedy'`covariates'`absdiff'`same'`signed'`fast'`nodecovariates'`nodecovariates2'`noconstant'" != "" | "`icl'" == "exact" | `sigma2' != -1 {
+			di as error "{p 0 0 2}a multiplex fit (several networks) does not take degreecorrected, greedy, covariates(), absdiff(), same(), signed, fast, nodecovariates() (R sbm has no membership covariates for several networks), sigma2() or icl(exact).{p_end}"
 			exit 198
 		}
-		_nwsbm_multiplex `netname', blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') model(`model') seed(`seed') restarts(`restarts') generate(`generate') `replace' `orderblocks' `selfloops' `blockvar' `commonvar' `dependent'
+		_nwsbm_multiplex `netname', blocks(`blocks') maxblocks(`maxblocks') minblocks(`minblocks') model(`model') seed(`seed') restarts(`restarts') generate(`generate') `replace' `orderblocks' `selfloops' `blockvar' `commonvar' `dependent' `display'
 		exit
 	}
 	local __nb : word count `blocks'
@@ -64,6 +95,10 @@ program nwsbm, eclass
 	}
 	local __nmx : word count `maxblocks'
 	local __nmn : word count `minblocks'
+	if `__nb' > 2 | `__nmx' > 2 | `__nmn' > 2 {
+		di as error "blocks(), maxblocks() and minblocks() take at most two numbers for a single network (the blocks of the two modes)"
+		error 198
+	}
 	if "`model'" == "" local model "bernoulli"
 	if !inlist("`model'", "bernoulli", "poisson", "gaussian", "zipoisson", "zigaussian") {
 		di as error "model() must be bernoulli, poisson, gaussian, zipoisson or zigaussian"
@@ -73,6 +108,16 @@ program nwsbm, eclass
 	local __zip = inlist("`model'", "zipoisson", "zigaussian")
 	if `__zip' & ("`degreecorrected'`blockvar'`covariates'`absdiff'`same'`signeddiff'`greedy'" != "" | "`icl'" == "exact" | `sigma2' != -1) {
 		di as error "{p 0 0 2}model(zipoisson) and model(zigaussian) do not take degreecorrected, blockvar, covariates(), absdiff(), same(), signeddiff(), greedy, icl(exact) or sigma2().{p_end}"
+		error 198
+	}
+	if "`nodecovariates'`nodecovariates2'" != "" {
+		if `__zip' | "`degreecorrected'`blockvar'`greedy'" != "" | "`icl'" == "exact" | `sigma2' != -1 {
+			di as error "{p 0 0 2}nodecovariates() and nodecovariates2() (covariates of the block memberships) do not take model(zipoisson), model(zigaussian), degreecorrected, blockvar, greedy, icl(exact) or sigma2().{p_end}"
+			error 198
+		}
+	}
+	else if "`noconstant'" != "" {
+		di as error "noconstant needs nodecovariates() or nodecovariates2()"
 		error 198
 	}
 	if "`degreecorrected'" != "" & "`model'" != "poisson" {
@@ -200,7 +245,7 @@ program nwsbm, eclass
 		local __big = max(`__n1', `__n2')
 		local restarts = cond(`__big' > 1500, 2, cond(`__big' > 500, 4, 10))
 		* validated grid (dev/restarts): for the plain one-mode Bernoulli model up to 500 actors 2 random starts (the spectral, split and merge starts and the merge pass stay) find the same number of blocks and an ICL within 0.5 of 10 starts in more than 99% of the networks
-		if `__big' <= 500 & `__model' == 0 & !`__kind' & "`degreecorrected'" == "" & !`__anycov' & !`__exact' local restarts = 2
+		if `__big' <= 500 & `__model' == 0 & !`__kind' & "`degreecorrected'" == "" & !`__anycov' & !`__exact' & "`nodecovariates'`nodecovariates2'" == "" local restarts = 2
 	}
 	* dyadic covariates
 	local __p = 0
@@ -226,6 +271,51 @@ program nwsbm, eclass
 	}
 	* Bernoulli model with covariates: every start costs n x n x Q x Q evaluations, so fewer default starts
 	if `__rdef' & `__p' > 0 & `__model' == 0 local restarts = min(`restarts', 4)
+	* node covariates of the block memberships
+	local __pc = 0
+	local __pc2 = 0
+	capture mata: mata drop __nwsbm_xn __nwsbm_xn2
+	mata: __nwsbm_xn = J(0, 0, .)
+	mata: __nwsbm_xn2 = J(0, 0, .)
+	if "`nodecovariates2'" != "" & !`__kind' {
+		capture mata: mata drop __nwsbm_y __nwsbm_x __nwsbm_xn __nwsbm_xn2
+		di as error "nodecovariates2() is for two-mode networks (the covariates of the nodes of mode 2); use nodecovariates() for a one-mode network"
+		error 198
+	}
+	foreach __md in 1 2 {
+		local __vv "`nodecovariates'"
+		if `__md' == 2 local __vv "`nodecovariates2'"
+		if "`__vv'" == "" continue
+		capture unab __vl : `__vv'
+		if _rc {
+			local __rc = _rc
+			capture mata: mata drop __nwsbm_y __nwsbm_x __nwsbm_xn __nwsbm_xn2
+			di as error "nodecovariates(): variable list `__vv' not found"
+			exit `__rc'
+		}
+		mata: st_local("__ncrc", strofreal(sbm_nodecov(tokens("`__vl'"), `nodes', `__kind', `__md', ("`noconstant'" == "")))) 
+		if `__ncrc' {
+			capture mata: mata drop __nwsbm_y __nwsbm_x __nwsbm_xn __nwsbm_xn2
+			if `__ncrc' == 1 di as error "a node covariate has missing values (node covariates must be complete)"
+			else if `__ncrc' == 2 di as error "the dataset has fewer observations than the network has actors (the node attributes are the rows of the dataset)"
+			else if `__ncrc' == 3 di as error "node covariates must be numeric variables (make dummy variables for categories)"
+			else if `__ncrc' == 4 di as error "a node covariate is constant over the actors; drop it or use the constant (noconstant not given)"
+			else if `__ncrc' == 5 di as error "the node covariates are collinear (with the constant)"
+			else di as error "the node covariates (with the constant) are at least as many as the actors of the mode"
+			error 198
+		}
+		local __cn = cond("`noconstant'" == "", "_cons ", "") + "`__vl'"
+		if `__md' == 1 {
+			local __pc : word count `__cn'
+			local __ncn1 "`__cn'"
+			local __ncv1 "`__vl'"
+		}
+		else {
+			local __pc2 : word count `__cn'
+			local __ncn2 "`__cn'"
+			local __ncv2 "`__vl'"
+		}
+	}
 	* ranges of block numbers
 	local qmin = 1
 	local q2min = 1
@@ -287,7 +377,7 @@ program nwsbm, eclass
 	local __rc = _rc
 	mata: st_local("__nmiss", strofreal(sum(__nwsbm_y :>= .) / (1 + (!`__dir' & !`__kind'))))
 	if `__rc' == 0 & `__p' > 0 & !`__kind' mata: __nwsbm_xk = __nwsbm_x
-	capture mata: mata drop __nwsbm_y __nwsbm_x
+	capture mata: mata drop __nwsbm_y __nwsbm_x __nwsbm_xn __nwsbm_xn2
 	if `__rc' exit `__rc'
 	local __q = scalar(__nwsbm_Q)
 	local __q2 = scalar(__nwsbm_Q2)
@@ -327,6 +417,34 @@ program nwsbm, eclass
 	ereturn scalar ncov = `__p'
 	ereturn local blockvar = cond(`__bvar', "yes", "no")
 	ereturn local greedy = cond("`greedy'" != "", "yes", "no")
+	if `__pc' > 0 {
+		tempname NB
+		matrix `NB' = __nwsbm_Bn
+		capture matrix drop __nwsbm_Bn
+		matrix rownames `NB' = `__ncn1'
+		local __bnn ""
+		forvalues k = 1/`__q' {
+			local __bnn `__bnn' b`k'
+		}
+		matrix colnames `NB' = `__bnn'
+		ereturn matrix nodecov = `NB'
+		ereturn local nodecovariates "`__ncv1'"
+		ereturn scalar npc = `__pc'
+	}
+	if `__pc2' > 0 {
+		tempname NG
+		matrix `NG' = __nwsbm_Gn
+		capture matrix drop __nwsbm_Gn
+		matrix rownames `NG' = `__ncn2'
+		local __bnn2 ""
+		forvalues k = 1/`__q2' {
+			local __bnn2 `__bnn2' c`k'
+		}
+		matrix colnames `NG' = `__bnn2'
+		ereturn matrix nodecov2 = `NG'
+		ereturn local nodecovariates2 "`__ncv2'"
+		ereturn scalar npc2 = `__pc2'
+	}
 	if `__p' > 0 {
 		matrix colnames `BETA' = `__cnames'
 		matrix rownames `BETA' = beta
@@ -385,6 +503,683 @@ program nwsbm, eclass
 	ereturn matrix ICLtable = `TAB'
 	if "`generate'" != "" _nwsbm_generate `generate', `replace'
 	if "`display'" != "nodisplay" _nwsbm_display
+end
+
+* multipartite fit: networks between groups of actors (several two-mode networks on the same two groups, or groups() for a general layout)
+capture program drop _nwsbm_mpart
+program _nwsbm_mpart, eclass
+	syntax anything(name=nets), [GRoups(string) BLOCKs(string) MAXBlocks(string) MINBlocks(string) MODel(string) SEED(string) RESTarts(integer -999) GENerate(string) replace ORDERblocks SELFloops BLOCKVar noDISplay]
+	_nwsbm_libcheck
+	set more off
+	local userloops = ("`selfloops'" == "selfloops")
+	local M : word count `nets'
+	if "`model'" == "" {
+		forvalues l = 1/`M' {
+			local model "`model' bernoulli"
+		}
+	}
+	if `: word count `model'' == 1 {
+		local m1 "`model'"
+		local model ""
+		forvalues l = 1/`M' {
+			local model "`model' `m1'"
+		}
+	}
+	if `: word count `model'' != `M' {
+		di as error "model() needs one family for all networks or one for each of the `M' networks"
+		exit 198
+	}
+	local mnum ""
+	local nga 0
+	foreach m of local model {
+		if !inlist("`m'", "bernoulli", "poisson", "gaussian") {
+			di as error "model() must be bernoulli, poisson or gaussian"
+			exit 198
+		}
+		if "`m'" == "gaussian" local ++nga
+		local mnum "`mnum' `=cond("`m'" == "bernoulli", 0, cond("`m'" == "poisson", 1, 2))'"
+	}
+	if "`blockvar'" != "" & `nga' == 0 {
+		di as error "blockvar needs at least one network with model(gaussian)"
+		exit 198
+	}
+	if "`seed'" == "" local seed 0
+	if `restarts' == -999 local restarts 10
+	* the groups of the networks
+	local defgroups = ("`groups'" == "")
+	if `defgroups' {
+		forvalues l = 1/`M' {
+			local groups "`groups' b/c"
+		}
+	}
+	if `: word count `groups'' != `M' {
+		di as error "groups() needs one entry for each of the `M' networks (a label for a one-mode network, label1/label2 for a two-mode network)"
+		exit 198
+	}
+	local labels ""
+	local K 0
+	local gA ""
+	local gB ""
+	local l 0
+	foreach tok of local groups {
+		local ++l
+		local p = strpos("`tok'", "/")
+		if `p' {
+			local a = substr("`tok'", 1, `p' - 1)
+			local b = substr("`tok'", `p' + 1, .)
+		}
+		else {
+			local a "`tok'"
+			local b "`tok'"
+		}
+		foreach x in `a' `b' {
+			capture confirm name `x'
+			if _rc | strlen("`x'") > 20 {
+				di as error "groups(): `x' is not a valid label (letters, digits and underscore, at most 20 characters)"
+				exit 198
+			}
+		}
+		if `p' & "`a'" == "`b'" {
+			di as error "groups(): the two modes of a two-mode network must belong to different groups"
+			exit 198
+		}
+		foreach x in `a' `b' {
+			local found 0
+			local kk 0
+			foreach lab of local labels {
+				local ++kk
+				if "`lab'" == "`x'" {
+					local found `kk'
+				}
+			}
+			if !`found' {
+				local labels `labels' `x'
+				local ++K
+				local found `K'
+			}
+			if "`x'" == "`a'" local ia `found'
+			if "`x'" == "`b'" local ib `found'
+		}
+		local gA `gA' `ia'
+		local gB `gB' `ib'
+	}
+	if `K' > 8 {
+		di as error "at most 8 groups"
+		exit 198
+	}
+	* data
+	capture mata: mata drop __nwsbm_mpblob __nwsbm_mpdim
+	mata: sbm_mp_reset()
+	local netinfo ""
+	local ng : word count `labels'
+	forvalues k = 1/`K' {
+		local nk`k' 0
+	}
+	local l 0
+	foreach net of local nets {
+		local ++l
+		_nwsyntax `net', max(1)
+		local a : word `l' of `gA'
+		local b : word `l' of `gB'
+		local two = ("`is2mode'" == "true")
+		if `two' != (`a' != `b') {
+			di as error "groups(): network `net' is " cond(`two', "two-mode but its entry names one group", "one-mode but its entry names two groups")
+			exit 198
+		}
+		if `two' {
+			mata: sbm_setidx(`netobj'->get_modes())
+			mata: st_local("__n1", strofreal(rows(__nwsbm_i1)))
+			mata: st_local("__n2", strofreal(rows(__nwsbm_i2)))
+			if `defgroups' {
+				if `l' == 1 {
+					mata: __nwsbm_i1b = __nwsbm_i1
+					mata: __nwsbm_i2b = __nwsbm_i2
+				}
+				else {
+					mata: st_local("__same", strofreal(rows(__nwsbm_i1) == rows(__nwsbm_i1b) & rows(__nwsbm_i2) == rows(__nwsbm_i2b) ? (all(__nwsbm_i1 :== __nwsbm_i1b) & all(__nwsbm_i2 :== __nwsbm_i2b)) : 0))
+					if `__same' != 1 {
+						di as error "all two-mode layers must have the same actors in the same two modes"
+						exit 198
+					}
+				}
+			}
+			local nodesA = `__n1'
+			local nodesB = `__n2'
+			mata: __nwsbm_mpy = (*(`netobj'->get_matrix()))[__nwsbm_i1, __nwsbm_i2]
+			local dd 1
+		}
+		else {
+			local nodesA = `nodes'
+			local nodesB = `nodes'
+			local dd = ("`directed'" == "true")
+			mata: __nwsbm_mpy = sbm_ymat(*(`netobj'->get_matrix()), `dd')
+		}
+		mata: st_local("__bad", strofreal(sbm_checkvalues(__nwsbm_mpy, `: word `l' of `mnum'')))
+		if `__bad' == 1 {
+			di as error "network `net': model(poisson) needs non-negative integer ties (counts)"
+			exit 198
+		}
+		mata: sbm_mp_push(__nwsbm_mpy)
+		capture mata: mata drop __nwsbm_mpy
+		foreach pair in "`a' `nodesA'" "`b' `nodesB'" {
+			local g : word 1 of `pair'
+			local nn : word 2 of `pair'
+			if `nk`g'' == 0 local nk`g' = `nn'
+			else if `nk`g'' != `nn' {
+				di as error "groups(): group `: word `g' of `labels'' has " `nk`g'' " actors in one network and `nn' in network `net'"
+				exit 198
+			}
+		}
+		local netinfo "`netinfo' `a' `b' `dd' `: word `l' of `mnum''"
+	}
+	* number of blocks
+	local nbl : word count `blocks'
+	local nmx : word count `maxblocks'
+	local nmn : word count `minblocks'
+	if `nbl' & `nmx' {
+		di as error "blocks() and maxblocks() cannot be combined"
+		exit 198
+	}
+	foreach opt in nbl nmx nmn {
+		if ``opt'' > 1 & ``opt'' != `K' {
+			di as error "blocks(), maxblocks() and minblocks() need one number (for all groups) or one number for each of the `K' groups (`labels')"
+			exit 198
+		}
+	}
+	local defmax = cond(`K' <= 2, 6, cond(`K' == 3, 4, 3))
+	local qminv ""
+	local qmaxv ""
+	local nv ""
+	forvalues k = 1/`K' {
+		local nv `nv' `nk`k''
+		local qn = 1
+		local qx = min(`defmax', `nk`k'')
+		if `nbl' {
+			local qn = real(word("`blocks'", cond(`nbl' == 1, 1, `k')))
+			local qx = `qn'
+		}
+		else {
+			if `nmn' local qn = real(word("`minblocks'", cond(`nmn' == 1, 1, `k')))
+			if `nmx' local qx = real(word("`maxblocks'", cond(`nmx' == 1, 1, `k')))
+		}
+		if `qn' < 1 | `qx' < `qn' | `qn' >= . | `qx' >= . | `qx' > `nk`k'' {
+			di as error "the numbers of blocks must be positive integers, minblocks() not above maxblocks(), and not above the number of actors of the group"
+			exit 198
+		}
+		local qminv `qminv' `qn'
+		local qmaxv `qmaxv' `qx'
+	}
+	local ncell 1
+	forvalues k = 1/`K' {
+		local ncell = `ncell' * (`: word `k' of `qmaxv'' - `: word `k' of `qminv'' + 1)
+	}
+	if `ncell' > 4000 {
+		di as error "{p 0 0 2}too many combinations of numbers of blocks (`ncell'); restrict maxblocks() or give blocks().{p_end}"
+		exit 198
+	}
+	local netmat ""
+	local ni : word count `netinfo'
+	local mm 0
+	forvalues j = 1(4)`ni' {
+		local row "`: word `j' of `netinfo'', `: word `=`j'+1' of `netinfo'', `: word `=`j'+2' of `netinfo'', `: word `=`j'+3' of `netinfo''"
+		local netmat `netmat'`=cond(`mm' > 0, " \ ", "")'`row'
+		local ++mm
+	}
+	tempname TAB
+	local nvc = subinstr(trim("`nv'"), " ", ",", .)
+	local qnc = subinstr(trim("`qminv'"), " ", ",", .)
+	local qxc = subinstr(trim("`qmaxv'"), " ", ",", .)
+	capture noisily mata: (void) SbmMPFit((`nvc'), (`qnc'), (`qxc'), (`netmat'), `userloops', `=("`blockvar'" != "")', `seed', `restarts', `=("`orderblocks'" != "")', "__nwsbm_mp")
+	local __rc = _rc
+	capture mata: mata drop __nwsbm_mpblob __nwsbm_mpdim __nwsbm_i1b __nwsbm_i2b
+	if `__rc' exit `__rc'
+	matrix `TAB' = __nwsbm_mptab
+	capture matrix drop __nwsbm_mptab
+	local Qm = __nwsbm_mpQ[1, 1]
+	local bestrow 1
+	forvalues r = 1/`=rowsof(`TAB')' {
+		if `TAB'[`r', `K' + 1] > `TAB'[`bestrow', `K' + 1] + 1e-9 * abs(`TAB'[`bestrow', `K' + 1]) local bestrow `r'
+	}
+	tempname QV
+	matrix `QV' = __nwsbm_mpQ
+	capture matrix drop __nwsbm_mpQ
+	local cn ""
+	forvalues k = 1/`K' {
+		local cn `cn' Q`k'
+	}
+	matrix colnames `TAB' = `cn' ICL J PL H npar
+	* membership probabilities of the groups for estat and generate()
+	mata: __nwsbm_tau = sbm_tg(1)
+	mata: __nwsbm_tau2 = sbm_tg(`=min(2, `K')')
+	if `defgroups' {
+		mata: sbm_setidx(`netobj'->get_modes())
+	}
+	local first : word 1 of `nets'
+	ereturn clear
+	ereturn scalar K = `K'
+	ereturn scalar layers = `M'
+	ereturn scalar ICL = `TAB'[`bestrow', `K' + 1]
+	ereturn scalar J = `TAB'[`bestrow', `K' + 2]
+	ereturn scalar PL = `TAB'[`bestrow', `K' + 3]
+	ereturn scalar H = `TAB'[`bestrow', `K' + 4]
+	ereturn scalar npar = `TAB'[`bestrow', `K' + 5]
+	ereturn scalar n_missing = 0
+	ereturn scalar ncov = 0
+	ereturn scalar seed = `seed'
+	ereturn scalar restarts = `restarts'
+	local Ntot 0
+	forvalues k = 1/`K' {
+		local Ntot = `Ntot' + `nk`k''
+		ereturn scalar Q`k' = `QV'[1, `k']
+		ereturn scalar N`k' = `nk`k''
+	}
+	ereturn scalar N = cond(`defgroups', `Ntot', `Ntot')
+	ereturn scalar Q = `QV'[1, 1]
+	if `defgroups' ereturn scalar Q2 = `QV'[1, 2]
+	ereturn scalar directed = 0
+	ereturn local cmd "nwsbm"
+	ereturn local estat_cmd "nwsbm_estat"
+	ereturn local model "multipartite"
+	ereturn local groups "`labels'"
+	ereturn local layer_models "`model'"
+	ereturn local network "`first'"
+	ereturn local networks "`nets'"
+	ereturn local netgroups "`groups'"
+	ereturn local icltype "blockmodels"
+	ereturn local blockvar = cond("`blockvar'" != "", "yes", "no")
+	ereturn local commonvar "no"
+	ereturn local greedy "no"
+	ereturn local degreecorrected "no"
+	ereturn local membership = cond(`defgroups', "LBM", "MBM")
+	ereturn local bipartite = cond(`defgroups', "yes", "no")
+	forvalues k = 1/`K' {
+		local lab : word `k' of `labels'
+		local bn ""
+		forvalues q = 1/`=`QV'[1, `k']' {
+			local bn `bn' `lab'`q'
+		}
+		tempname AL`k' BS`k'
+		matrix `AL`k'' = __nwsbm_mpal`k'
+		matrix `BS`k'' = __nwsbm_mpbs`k'
+		capture matrix drop __nwsbm_mpal`k' __nwsbm_mpbs`k'
+		matrix colnames `AL`k'' = `bn'
+		matrix colnames `BS`k'' = `bn'
+		local bnames`k' "`bn'"
+		ereturn matrix alpha`k' = `AL`k''
+		ereturn matrix blocksize`k' = `BS`k''
+	}
+	tempname S2
+	matrix `S2' = __nwsbm_mps2
+	capture matrix drop __nwsbm_mps2
+	local l 0
+	foreach net of local nets {
+		local ++l
+		local a : word `l' of `gA'
+		local b : word `l' of `gB'
+		tempname P`l'
+		matrix `P`l'' = __nwsbm_mppi`l'
+		capture matrix drop __nwsbm_mppi`l'
+		matrix rownames `P`l'' = `bnames`a''
+		matrix colnames `P`l'' = `bnames`b''
+		ereturn matrix pi`l' = `P`l''
+		if "`blockvar'" != "" {
+			tempname SB`l'
+			matrix `SB`l'' = __nwsbm_mpsg`l'
+			capture matrix drop __nwsbm_mpsg`l'
+			matrix rownames `SB`l'' = `bnames`a''
+			matrix colnames `SB`l'' = `bnames`b''
+			ereturn matrix sigma2_`l' = `SB`l''
+		}
+	}
+	matrix colnames `S2' = `nets'
+	ereturn matrix sigma2 = `S2'
+	ereturn matrix ICLtable = `TAB'
+	if "`generate'" != "" {
+		if `defgroups' _nwsbm_generate `generate', `replace'
+		else _nwsbm_genmp `generate', `replace'
+	}
+	if "`display'" != "nodisplay" _nwsbm_display_mp
+end
+
+capture program drop _nwsbm_genmp
+program _nwsbm_genmp
+	syntax name(name=stub), [replace]
+	local K = e(K)
+	local labels "`e(groups)'"
+	local nmax 0
+	forvalues k = 1/`K' {
+		if e(N`k') > `nmax' local nmax = e(N`k')
+	}
+	forvalues k = 1/`K' {
+		local lab : word `k' of `labels'
+		capture confirm variable `stub'_`lab', exact
+		if !_rc & "`replace'" == "" {
+			di as error "variable {bf:`stub'_`lab'} already exists; specify {bf:replace}"
+			exit 110
+		}
+	}
+	forvalues k = 1/`K' {
+		local lab : word `k' of `labels'
+		capture drop `stub'_`lab'
+		forvalues q = 1/`=e(Q`k')' {
+			capture drop `stub'_`lab'_p`q'
+		}
+	}
+	qui if _N < `nmax' {
+		set obs `nmax'
+	}
+	forvalues k = 1/`K' {
+		local lab : word `k' of `labels'
+		qui gen double `stub'_`lab' = .
+		label var `stub'_`lab' "nwsbm block (MAP), group `lab'"
+		forvalues q = 1/`=e(Q`k')' {
+			qui gen double `stub'_`lab'_p`q' = .
+			label var `stub'_`lab'_p`q' "nwsbm P(`lab' block `q')"
+		}
+		mata: sbm_mpstore("`stub'_`lab'", `k')
+	}
+	di as text "{p 0 0 2}Group memberships are stored in the first rows of {bf:`stub'_}{it:group} and {bf:`stub'_}{it:group}{bf:_p}{it:q}: row i belongs to actor i of the group (the order of its networks).{p_end}"
+end
+
+capture program drop _nwsbm_display_mp
+program _nwsbm_display_mp
+	local K = e(K)
+	di
+	di as text "Multipartite stochastic block model, " as result e(layers) as text " networks (" as result "`e(networks)'" as text ")"
+	di as text "Groups: " as result "`e(groups)'" as text _col(60) "Families" _col(70) "= " as result "`e(layer_models)'"
+	if "`e(blockvar)'" == "yes" di as text "Gaussian variance: one for every pair of blocks and network"
+	di as text _col(60) "ICL" _col(70) "= " as result %9.2f e(ICL)
+	di as text _col(56) "Lower bound J" _col(70) "= " as result %9.2f e(J)
+	forvalues k = 1/`K' {
+		local lab : word `k' of `e(groups)'
+		di as text "Group " as result "`lab'" as text _col(60) "Actors" _col(70) "= " as result %9.0g e(N`k') as text _n _col(60) "Blocks" _col(70) "= " as result %9.0g e(Q`k')
+	}
+	tempname T
+	matrix `T' = e(ICLtable)
+	if rowsof(`T') > 1 {
+		di
+		local w = 12 * 4 + 13
+		di as text "{hline 13}{c TT}{hline 48}"
+		di as text %12s "Blocks" " {c |}" %12s "ICL" %12s "J" %12s "PL" %12s "parameters"
+		di as text "{hline 13}{c +}{hline 48}"
+		forvalues r = 1/`=rowsof(`T')' {
+			local lab ""
+			local sel 1
+			forvalues k = 1/`K' {
+				local lab `lab'`=cond(`k' > 1, " x ", "")'`=`T'[`r', `k']'
+				if `T'[`r', `k'] != e(Q`k') local sel 0
+			}
+			local mark = cond(`sel', "*", " ")
+			di as text %11s "`lab'`mark'" " {c |}" as result %12.2f `T'[`r', `K' + 1] %12.2f `T'[`r', `K' + 2] %12.2f `T'[`r', `K' + 3] %12.0f `T'[`r', `K' + 5]
+		}
+		di as text "{hline 13}{c BT}{hline 48}"
+		di as text "* selected by the largest ICL"
+	}
+	forvalues k = 1/`K' {
+		local lab : word `k' of `e(groups)'
+		di
+		di as text "Block sizes of group `lab':"
+		matrix list e(blocksize`k'), noheader format(%9.0f)
+	}
+	forvalues l = 1/`=e(layers)' {
+		di
+		di as text "Block parameters of network `l' (`: word `l' of `e(networks)''), from the blocks of the first group to those of the second:"
+		matrix list e(pi`l'), noheader format(%9.4f)
+	}
+end
+
+* dependent multiplex of two-mode layers (R sbm estimateMultiplexSBM(dependent = TRUE) on bipartite layers)
+capture program drop _nwsbm_mpdep
+program _nwsbm_mpdep, eclass
+	syntax anything(name=nets), [BLOCKs(string) MAXBlocks(string) MINBlocks(string) MODel(string) SEED(string) RESTarts(integer -999) GENerate(string) replace noDISplay]
+	_nwsbm_libcheck
+	set more off
+	local L : word count `nets'
+	if "`model'" == "" local model "bernoulli"
+	if `: word count `model'' == 1 {
+		local m1 "`model'"
+		local model ""
+		forvalues l = 1/`L' {
+			local model "`model' `m1'"
+		}
+	}
+	if `: word count `model'' != `L' {
+		di as error "model() needs one family for all layers or one for each of the `L' layers"
+		exit 198
+	}
+	local model = trim("`model'")
+	local kind -1
+	local allb 1
+	local allg 1
+	foreach m of local model {
+		if "`m'" != "gaussian" local allg 0
+		if "`m'" != "bernoulli" local allb 0
+	}
+	if `allb' & `L' == 2 local kind 0
+	if `allg' local kind 1
+	if `kind' < 0 {
+		di as error "dependent layers need exactly two Bernoulli layers or any number of Gaussian layers"
+		exit 198
+	}
+	if "`seed'" == "" local seed 0
+	if `restarts' == -999 local restarts 10
+	local l 0
+	local ycat ""
+	foreach net of local nets {
+		local ++l
+		_nwsyntax `net', max(1)
+		if "`is2mode'" != "true" {
+			di as error "a dependent multiplex fit of two-mode layers needs all layers two-mode"
+			exit 198
+		}
+		mata: sbm_setidx(`netobj'->get_modes())
+		if `l' == 1 {
+			mata: __nwsbm_i1b = __nwsbm_i1
+			mata: __nwsbm_i2b = __nwsbm_i2
+			mata: st_local("__n1", strofreal(rows(__nwsbm_i1)))
+			mata: st_local("__n2", strofreal(rows(__nwsbm_i2)))
+			local first "`net'"
+		}
+		else {
+			mata: st_local("__same", strofreal(rows(__nwsbm_i1) == rows(__nwsbm_i1b) & rows(__nwsbm_i2) == rows(__nwsbm_i2b) ? (all(__nwsbm_i1 :== __nwsbm_i1b) & all(__nwsbm_i2 :== __nwsbm_i2b)) : 0))
+			if `__same' != 1 {
+				di as error "all two-mode layers must have the same actors in the same two modes"
+				exit 198
+			}
+		}
+		capture mata: mata drop __nwsbm_dl`l'
+		mata: __nwsbm_dl`l' = (*(`netobj'->get_matrix()))[__nwsbm_i1, __nwsbm_i2]
+		local ycat "`ycat'`=cond(`l' > 1, ", ", "")'__nwsbm_dl`l'"
+	}
+	local n1 = `__n1'
+	local n2 = `__n2'
+	capture mata: mata drop __nwsbm_ycat
+	mata: __nwsbm_ycat = (`ycat')
+	forvalues l = 1/`L' {
+		capture mata: mata drop __nwsbm_dl`l'
+	}
+	mata: st_local("__nmiss", strofreal(sum(__nwsbm_ycat :>= .)))
+	foreach opt in blocks maxblocks minblocks {
+		if `: word count ``opt''' > 2 {
+			di as error "`opt'() takes one number (both modes) or two (mode 1 and mode 2)"
+			exit 198
+		}
+	}
+	if "`blocks'" != "" & "`maxblocks'" != "" {
+		di as error "blocks() and maxblocks() cannot be combined"
+		exit 198
+	}
+	forvalues m = 1/2 {
+		local nn = cond(`m' == 1, `n1', `n2')
+		local qn = 1
+		local qx = min(4, `nn')
+		if "`blocks'" != "" {
+			local qn = real(word("`blocks'", min(`m', `: word count `blocks'')))
+			local qx = `qn'
+		}
+		else {
+			if "`minblocks'" != "" local qn = real(word("`minblocks'", min(`m', `: word count `minblocks'')))
+			if "`maxblocks'" != "" local qx = real(word("`maxblocks'", min(`m', `: word count `maxblocks'')))
+		}
+		if `qn' < 1 | `qx' < `qn' | `qn' >= . | `qx' >= . | `qx' > `nn' {
+			di as error "the numbers of blocks must be positive integers, minblocks() not above maxblocks(), and not above the number of actors of the mode"
+			exit 198
+		}
+		local qn`m' `qn'
+		local qx`m' `qx'
+	}
+	tempname TAB AL1 AL2 BS1 BS2
+	capture noisily mata: (void) SbmDep2Fit(__nwsbm_ycat, `L', `kind', (`qn1', `qx1'), (`qn2', `qx2'), `seed', `restarts', "`TAB'", "__nwsbm_dp", "`AL1'", "`AL2'", "`BS1'", "`BS2'")
+	local __rc = _rc
+	capture mata: mata drop __nwsbm_ycat __nwsbm_i1b __nwsbm_i2b
+	if `__rc' exit `__rc'
+	local row 1
+	forvalues r = 1/`=rowsof(`TAB')' {
+		if `TAB'[`r', 3] > `TAB'[`row', 3] + 1e-9 * abs(`TAB'[`row', 3]) local row `r'
+	}
+	local Q1 = `TAB'[`row', 1]
+	local Q2 = `TAB'[`row', 2]
+	local bn1 ""
+	local bn2 ""
+	forvalues k = 1/`Q1' {
+		local bn1 `bn1' a`k'
+	}
+	forvalues k = 1/`Q2' {
+		local bn2 `bn2' b`k'
+	}
+	matrix colnames `AL1' = `bn1'
+	matrix colnames `BS1' = `bn1'
+	matrix colnames `AL2' = `bn2'
+	matrix colnames `BS2' = `bn2'
+	matrix colnames `TAB' = Q1 Q2 ICL J PL H npar
+	if `kind' == 0 {
+		foreach c in 0 1 2 3 {
+			tempname C`c'
+			matrix `C`c'' = __nwsbm_dp`c'
+			capture matrix drop __nwsbm_dp`c'
+			matrix rownames `C`c'' = `bn1'
+			matrix colnames `C`c'' = `bn2'
+		}
+		tempname P1 P2
+		matrix `P1' = `C2' + `C3'
+		matrix `P2' = `C1' + `C3'
+	}
+	else {
+		forvalues l = 1/`L' {
+			tempname P`l'
+			matrix `P`l'' = __nwsbm_dp`l'
+			capture matrix drop __nwsbm_dp`l'
+			matrix rownames `P`l'' = `bn1'
+			matrix colnames `P`l'' = `bn2'
+		}
+		tempname SG
+		matrix `SG' = __nwsbm_dpS
+		capture matrix drop __nwsbm_dpS
+		matrix rownames `SG' = `nets'
+		matrix colnames `SG' = `nets'
+	}
+	mata: sbm_setidx(`netobj'->get_modes())
+	ereturn clear
+	ereturn scalar N = `n1' + `n2'
+	ereturn scalar N1 = `n1'
+	ereturn scalar N2 = `n2'
+	ereturn scalar Q = `Q1'
+	ereturn scalar Q1 = `Q1'
+	ereturn scalar Q2 = `Q2'
+	ereturn scalar ICL = `TAB'[`row', 3]
+	ereturn scalar J = `TAB'[`row', 4]
+	ereturn scalar PL = `TAB'[`row', 5]
+	ereturn scalar H = `TAB'[`row', 6]
+	ereturn scalar npar = `TAB'[`row', 7]
+	ereturn scalar directed = 0
+	ereturn scalar layers = `L'
+	ereturn scalar n_missing = `__nmiss'
+	ereturn scalar ncov = 0
+	ereturn scalar seed = `seed'
+	ereturn scalar restarts = `restarts'
+	ereturn local cmd "nwsbm"
+	ereturn local estat_cmd "nwsbm_estat"
+	ereturn local model "multiplex"
+	ereturn local dependent "yes"
+	ereturn local layer_models "`model'"
+	ereturn local network "`first'"
+	ereturn local networks "`nets'"
+	ereturn local icltype "blockmodels"
+	ereturn local blockvar "no"
+	ereturn local commonvar "no"
+	ereturn local greedy "no"
+	ereturn local degreecorrected "no"
+	ereturn local membership "LBM"
+	ereturn local bipartite "yes"
+	if `kind' == 0 {
+		ereturn matrix pi00 = `C0'
+		ereturn matrix pi01 = `C1'
+		ereturn matrix pi10 = `C2'
+		ereturn matrix pi11 = `C3'
+		ereturn matrix pi1 = `P1'
+		ereturn matrix pi2 = `P2'
+	}
+	else {
+		forvalues l = 1/`L' {
+			ereturn matrix pi`l' = `P`l''
+		}
+		ereturn matrix Sigma = `SG'
+	}
+	ereturn matrix alpha = `AL1'
+	ereturn matrix alpha2 = `AL2'
+	ereturn matrix blocksize = `BS1'
+	ereturn matrix blocksize2 = `BS2'
+	ereturn matrix ICLtable = `TAB'
+	if "`generate'" != "" _nwsbm_generate `generate', `replace'
+	if "`display'" != "nodisplay" _nwsbm_display_mpdep
+end
+
+capture program drop _nwsbm_display_mpdep
+program _nwsbm_display_mpdep
+	di
+	di as text "Dependent multiplex stochastic block model, " as result e(layers) as text " two-mode layers (" as result "`e(networks)'" as text ")"
+	di as text "Families: " as result "`e(layer_models)'" as text _col(60) "Actors, mode 1" _col(75) "= " as result %7.0g e(N1)
+	di as text _col(60) "Actors, mode 2" _col(75) "= " as result %7.0g e(N2)
+	di as text _col(60) "Blocks, mode 1" _col(75) "= " as result %7.0g e(Q)
+	di as text _col(60) "Blocks, mode 2" _col(75) "= " as result %7.0g e(Q2)
+	di as text _col(60) "ICL" _col(75) "= " as result %7.2f e(ICL)
+	tempname T
+	matrix `T' = e(ICLtable)
+	if rowsof(`T') > 1 {
+		di
+		di as text "{hline 13}{c TT}{hline 48}"
+		di as text %12s "Blocks" " {c |}" %12s "ICL" %12s "J" %12s "PL" %12s "parameters"
+		di as text "{hline 13}{c +}{hline 48}"
+		forvalues r = 1/`=rowsof(`T')' {
+			local mark = cond(`T'[`r', 1] == e(Q) & `T'[`r', 2] == e(Q2), "*", " ")
+			di as text %11s "`=`T'[`r', 1]' x `=`T'[`r', 2]'`mark'" " {c |}" as result %12.2f `T'[`r', 3] %12.2f `T'[`r', 4] %12.2f `T'[`r', 5] %12.0f `T'[`r', 7]
+		}
+		di as text "{hline 13}{c BT}{hline 48}"
+		di as text "* selected by the largest ICL"
+	}
+	di
+	di as text "Block sizes, mode 1:"
+	matrix list e(blocksize), noheader format(%9.0f)
+	di as text "Block sizes, mode 2:"
+	matrix list e(blocksize2), noheader format(%9.0f)
+	forvalues l = 1/`=e(layers)' {
+		di
+		di as text "Block parameters of layer `l'" cond("`e(layer_models)'" == "bernoulli bernoulli", " (marginal tie probability)", "") ", mode 1 blocks in rows:"
+		matrix list e(pi`l'), noheader format(%9.4f)
+	}
+	capture confirm matrix e(Sigma)
+	if _rc == 0 {
+		di
+		di as text "Covariance matrix of the layers (the same for all pairs of blocks):"
+		matrix list e(Sigma), noheader format(%9.4f)
+	}
+	else {
+		foreach c in 00 01 10 11 {
+			di
+			di as text "Probability of the tie pattern `c' (layer 1, layer 2), by pair of blocks:"
+			matrix list e(pi`c'), noheader format(%9.4f)
+		}
+	}
 end
 
 capture program drop _nwsbm_generate
@@ -485,6 +1280,18 @@ program _nwsbm_display
 	if e(ncov) > 0 local what "`what' (all covariates 0)"
 	di as text "`what', from the row block to the column block:"
 	matrix list e(pi), noheader format(%9.4f)
+	if "`e(nodecovariates)'`e(nodecovariates2)'" != "" | e(npc) < . | e(npc2) < . {
+		di
+		if e(npc) < . {
+			di as text "Block membership regression (multinomial logit, coefficients relative to the last block), " cond(`two', "mode 1", "all actors") ":"
+			matrix list e(nodecov), noheader format(%9.4f)
+		}
+		if e(npc2) < . {
+			di as text "Block membership regression (multinomial logit, coefficients relative to the last block), mode 2:"
+			matrix list e(nodecov2), noheader format(%9.4f)
+		}
+		di
+	}
 	if inlist("`e(model)'", "zipoisson", "zigaussian") {
 		di as text "Probability of a structural zero, from the row block to the column block:"
 		matrix list e(zeroprob), noheader format(%9.4f)
@@ -600,7 +1407,7 @@ end
 * multiplex fit: several networks (layers) on the same actors, shared blocks, one block parameter matrix per layer
 capture program drop _nwsbm_multiplex
 program _nwsbm_multiplex, eclass
-	syntax anything(name=nets), [BLOCKs(string) MAXBlocks(string) MINBlocks(string) MODel(string) SEED(string) RESTarts(integer -999) GENerate(string) replace ORDERblocks SELFloops BLOCKVar COMMONvar DEPendent]
+	syntax anything(name=nets), [BLOCKs(string) MAXBlocks(string) MINBlocks(string) MODel(string) SEED(string) RESTarts(integer -999) GENerate(string) replace ORDERblocks SELFloops BLOCKVar COMMONvar DEPendent noDISplay]
 	_nwsbm_libcheck
 	set more off
 	* _nwsyntax (core) overwrites the local selfloops with a property of the network, so keep what the user typed
@@ -725,7 +1532,7 @@ program _nwsbm_multiplex, eclass
 	* the diagonal is left out unless selfloops is given
 	local loopsflag = `userloops'
 	if "`dependent'" != "" {
-		_nwsbm_multidep, nets(`nets') n0(`n0') dirn(`dirn') kind(`depkind') qmin(`qmin') qmax(`qmax') seed(`seed') restarts(`restarts') generate(`generate') `replace' models(`model')
+		_nwsbm_multidep, nets(`nets') n0(`n0') dirn(`dirn') kind(`depkind') qmin(`qmin') qmax(`qmax') seed(`seed') restarts(`restarts') generate(`generate') `replace' models(`model') `display'
 		exit
 	}
 	local models_mat ""
@@ -809,13 +1616,13 @@ program _nwsbm_multiplex, eclass
 	ereturn matrix blocksize = `BS'
 	ereturn matrix ICLtable = `TAB'
 	if "`generate'" != "" _nwsbm_generate `generate', `replace'
-	_nwsbm_display_multi
+	if "`display'" != "nodisplay" _nwsbm_display_multi
 end
 
 * dependent multiplex fit (R sbm estimateMultiplexSBM(dependent = TRUE)): two Bernoulli layers with four joint categories, or Gaussian layers with one covariance matrix
 capture program drop _nwsbm_multidep
 program _nwsbm_multidep, eclass
-	syntax, NETS(string) N0(integer) DIRN(integer) KIND(integer) QMIN(integer) QMAX(integer) SEED(string) RESTarts(integer) [GENerate(string) replace MODELs(string)]
+	syntax, NETS(string) N0(integer) DIRN(integer) KIND(integer) QMIN(integer) QMAX(integer) SEED(string) RESTarts(integer) [GENerate(string) replace MODELs(string) noDISplay]
 	local L : word count `nets'
 	local first : word 1 of `nets'
 	mata: st_local("__nmiss", strofreal(sum(__nwsbm_ycat :>= .)))
@@ -910,7 +1717,7 @@ program _nwsbm_multidep, eclass
 	ereturn matrix blocksize = `BS'
 	ereturn matrix ICLtable = `TAB'
 	if "`generate'" != "" _nwsbm_generate `generate', `replace'
-	_nwsbm_display_multi
+	if "`display'" != "nodisplay" _nwsbm_display_multi
 end
 
 capture program drop _nwsbm_display_multi
@@ -971,7 +1778,7 @@ end
 * dynamic block model: waves of one binary network on the same actors, actors move between blocks as a Markov chain
 capture program drop _nwsbm_dynamic
 program _nwsbm_dynamic, eclass
-	syntax anything(name=nets), [BLOCKs(string) MAXBlocks(string) MINBlocks(string) SEED(string) RESTarts(integer -999) GENerate(string) replace FIXEDparam]
+	syntax anything(name=nets), [BLOCKs(string) MAXBlocks(string) MINBlocks(string) SEED(string) RESTarts(integer -999) GENerate(string) replace FIXEDparam noDISplay]
 	_nwsbm_libcheck
 	set more off
 	local T : word count `nets'
@@ -1074,7 +1881,7 @@ program _nwsbm_dynamic, eclass
 	ereturn matrix alpha = `AL'
 	ereturn matrix ICLtable = `TAB'
 	if "`generate'" != "" _nwsbm_gendyn `generate', `replace'
-	_nwsbm_display_dyn
+	if "`display'" != "nodisplay" _nwsbm_display_dyn
 end
 
 capture program drop _nwsbm_gendyn

@@ -29,6 +29,12 @@ capture mata: mata drop sbm_setidx()
 capture mata: mata drop sbm_checkvalues()
 capture mata: mata drop sbm_pushcov()
 capture mata: mata drop sbm_pushvar()
+capture mata: mata drop sbm_nodecov()
+capture mata: mata drop sbm_mp_reset()
+capture mata: mata drop sbm_mp_push()
+capture mata: mata drop SbmMPFit()
+capture mata: mata drop sbm_tg()
+capture mata: mata drop sbm_mpstore()
 capture mata: mata drop sbm_checkmodes()
 capture mata: mata drop SbmFitted()
 capture mata: mata drop SbmSimulate()
@@ -36,6 +42,7 @@ capture mata: mata drop SbmStats()
 capture mata: mata drop SbmBoot()
 capture mata: mata drop SbmMultiFit()
 capture mata: mata drop SbmMultiDepFit()
+capture mata: mata drop SbmDep2Fit()
 capture mata: mata drop sbm_matchperm()
 capture mata: mata drop SbmDynFit()
 capture mata: mata drop SbmPPC()
@@ -91,7 +98,7 @@ real scalar SbmNativeAvailable()
 	return(fileexists(p))
 }
 
-real scalar SBM_PROTOCOL_NEEDED() return(6)
+real scalar SBM_PROTOCOL_NEEDED() return(7)
 
 class SbmNat {
 	real scalar isopen, L
@@ -146,15 +153,17 @@ void SbmNat::close()
 
 // y: n x n (one-mode) or n1 x n2 (two-mode) matrix (missing = .); returns the stacked output of the plugin
 real colvector SbmNat::run(real matrix y, real scalar directed, real scalar model, real scalar kind, real scalar dc, real scalar qmin, real scalar qmax,
-	real scalar q2min, real scalar q2max, real scalar seed, real scalar restarts, real scalar s2fix, real scalar threads, real scalar fast, real matrix X, real scalar tot)
+	real scalar q2min, real scalar q2max, real scalar seed, real scalar restarts, real scalar s2fix, real scalar threads, real scalar fast, real matrix X, real scalar tot, real matrix Xn, real matrix Xn2)
 {
 	real scalar n, need, p
 	real colvector blob
 
 	n = rows(y)
 	p = cols(X)
-	blob = (SBM_PROTOCOL_NEEDED() \ n \ directed \ model \ qmin \ qmax \ seed \ restarts \ s2fix \ threads \ kind \ cols(y) \ q2min \ q2max \ dc \ fast \ p) \ vec(y')
+	blob = (SBM_PROTOCOL_NEEDED() \ n \ directed \ model \ qmin \ qmax \ seed \ restarts \ s2fix \ threads \ kind \ cols(y) \ q2min \ q2max \ dc \ fast \ (p + 100 * cols(Xn) + 10000 * cols(Xn2))) \ vec(y')
 	if (p > 0) blob = blob \ vec(X)
+	if (cols(Xn) > 0) blob = blob \ vec(Xn')
+	if (cols(Xn2) > 0) blob = blob \ vec(Xn2')
 	L = rows(blob)
 	need = max((L, tot, 4))
 	if (need > st_nobs()) st_addobs(need - st_nobs())
@@ -284,6 +293,189 @@ real scalar sbm_pushvar(string scalar vname, string scalar type, real scalar kin
 	return(sbm_pushcov(A, kind, dir))
 }
 
+// node covariates of the block memberships (R blockmodels nodes_covariates): builds the design matrix of the variables vn (a row of names) for the nodes
+// of the mode (one-mode: all nodes; two-mode: mode 1 or 2 in the order of __nwsbm_i1 / __nwsbm_i2), with a constant column first when cons == 1, and stores it
+// in __nwsbm_xn (mode 1) or __nwsbm_xn2 (mode 2). Returns 0 = ok, 1 = missing value, 2 = too few observations, 3 = string variable, 4 = constant variable,
+// 5 = collinear columns, 6 = more columns than nodes
+real scalar sbm_nodecov(string rowvector vn, real scalar nodes, real scalar kind, real scalar mode, real scalar cons)
+{
+	external real colvector __nwsbm_i1, __nwsbm_i2
+	external real matrix __nwsbm_xn, __nwsbm_xn2
+	real matrix X, Z
+	real colvector x, idx
+	real scalar j
+
+	if (st_nobs() < nodes) return(2)
+	X = J(nodes, 0, .)
+	for (j = 1; j <= cols(vn); j++) {
+		if (st_isstrvar(vn[j])) return(3)
+		x = st_data((1::nodes), vn[j])
+		if (any(x :>= .)) return(1)
+		if (max(x) - min(x) <= 1e-12 * (1 + max(abs(x)))) return(4)
+		X = X, x
+	}
+	if (kind) {
+		idx = mode == 1 ? __nwsbm_i1 : __nwsbm_i2
+		X = X[idx, .]
+	}
+	if (cons) X = J(rows(X), 1, 1), X
+	if (cols(X) >= rows(X)) return(6)
+	Z = cross(X, X)
+	if (rank(Z) < cols(X)) return(5)
+	if (mode == 1) __nwsbm_xn = X
+	else __nwsbm_xn2 = X
+	return(0)
+}
+
+// ---- multipartite model and multiplex of bipartite networks (plugin code 25) ----
+// the data matrices of the networks are collected in the global __nwsbm_mpblob (row-major vectorisations) with their dimensions in __nwsbm_mpdim
+void sbm_mp_reset()
+{
+	external real colvector __nwsbm_mpblob
+	external real matrix __nwsbm_mpdim
+	__nwsbm_mpblob = J(0, 1, .)
+	__nwsbm_mpdim = J(0, 2, .)
+}
+
+void sbm_mp_push(real matrix y)
+{
+	external real colvector __nwsbm_mpblob
+	external real matrix __nwsbm_mpdim
+	__nwsbm_mpblob = __nwsbm_mpblob \ vec(y')
+	__nwsbm_mpdim = __nwsbm_mpdim \ (rows(y), cols(y))
+}
+
+// stores the hard membership (variable v) and the probabilities (v_p1 ...) of group k in the first rows of the data
+void sbm_mpstore(string scalar v, real scalar k)
+{
+	real matrix tau
+	real colvector h
+	real scalar i, q, n
+	tau = sbm_tg(k)
+	n = rows(tau)
+	h = J(n, 1, .)
+	for (i = 1; i <= n; i++) h[i] = (select(1..cols(tau), tau[i, .] :== max(tau[i, .])))[1]
+	st_store((1::n), v, h)
+	for (q = 1; q <= cols(tau); q++) st_store((1::n), v + "_p" + strofreal(q), tau[., q])
+}
+
+// membership probabilities of group k of the last multipartite fit
+real matrix sbm_tg(real scalar k)
+{
+	external real colvector __nwsbm_tgblob
+	external real matrix __nwsbm_tgdim
+	real scalar off, j
+	off = 0
+	for (j = 1; j < k; j++) off = off + __nwsbm_tgdim[j, 1] * __nwsbm_tgdim[j, 2]
+	return(colshape(__nwsbm_tgblob[(off + 1)::(off + __nwsbm_tgdim[k, 1] * __nwsbm_tgdim[k, 2])], __nwsbm_tgdim[k, 2]))
+}
+
+// n, qmin, qmax: row vectors with one entry per group; net: M x 4 (group A, group B, directed, family); fits the grid of numbers of blocks, sets the table
+// (Q_1 .. Q_K ICL J PL H npar) in <pre>tab, the block parameters of the networks (<pre>pi<m>, <pre>sg<m> with block variances), the variances <pre>s2 (1 x M),
+// the proportions and sizes of the groups (<pre>al<k>, <pre>bs<k>) of the selected cell; returns the row of the table of the selected cell
+real scalar SbmMPFit(real rowvector n, real rowvector qmin, real rowvector qmax, real matrix net, real scalar loops, real scalar bvar, real scalar seed, real scalar restarts, real scalar ord, string scalar pre)
+{
+	class SbmNat scalar nat
+	external real colvector __nwsbm_mpblob, __nwsbm_tgblob
+	external real matrix __nwsbm_mpdim, __nwsbm_tgdim
+	real scalar K, M, ncell, c, k, m, i, j, tot, off, reclen, best, bestoff, a, b, qa, qb, bi
+	real rowvector Q, s2, hs
+	real colvector blob, out, perm, h
+	real matrix tab, pm, tau, sb
+	real matrix Qs, permk
+
+	K = cols(n)
+	M = rows(net)
+	ncell = 1
+	for (k = 1; k <= K; k++) ncell = ncell * (qmax[k] - qmin[k] + 1)
+	Qs = J(ncell, K, .)
+	for (c = 1; c <= ncell; c++) {
+		j = c - 1
+		for (k = K; k >= 1; k--) {
+			Qs[c, k] = qmin[k] + mod(j, qmax[k] - qmin[k] + 1)
+			j = floor(j / (qmax[k] - qmin[k] + 1))
+		}
+	}
+	tot = 0
+	for (c = 1; c <= ncell; c++) {
+		reclen = 5 + K + sum(Qs[c, .])
+		for (k = 1; k <= K; k++) reclen = reclen + n[k] * Qs[c, k]
+		for (m = 1; m <= M; m++) reclen = reclen + Qs[c, net[m, 1]] * Qs[c, net[m, 2]] * (1 + bvar) + 1
+		tot = tot + reclen
+	}
+	blob = (SBM_PROTOCOL_NEEDED() \ K \ M \ seed \ restarts \ (loops + 2 * bvar) \ 0) \ n' \ qmin' \ qmax'
+	for (m = 1; m <= M; m++) blob = blob \ net[m, .]'
+	blob = blob \ __nwsbm_mpblob
+	nat.open()
+	out = nat.runraw(blob, tot, 25)
+	nat.close()
+	tab = J(ncell, K + 5, .)
+	off = 0
+	best = 1
+	bestoff = 0
+	for (c = 1; c <= ncell; c++) {
+		Q = out[(off + 6)::(off + 5 + K)]'
+		reclen = 5 + K + sum(Q)
+		for (k = 1; k <= K; k++) reclen = reclen + n[k] * Q[k]
+		for (m = 1; m <= M; m++) reclen = reclen + Q[net[m, 1]] * Q[net[m, 2]] * (1 + bvar) + 1
+		tab[c, .] = (Q, out[off + 1], out[off + 2], out[off + 3], out[off + 4], out[off + 5])
+		if (c == 1 | tab[c, K + 1] > tab[best, K + 1] + 1e-9) {
+			best = c
+			bestoff = off
+		}
+		off = off + reclen
+	}
+	Q = tab[best, 1..K]
+	off = bestoff + 5 + K
+	__nwsbm_tgblob = J(0, 1, .)
+	__nwsbm_tgdim = J(K, 2, .)
+	permk = J(K, max(Q), .)
+	for (k = 1; k <= K; k++) {
+		tau = colshape(out[(off + 1)::(off + n[k] * Q[k])], Q[k])
+		off = off + n[k] * Q[k]
+		__nwsbm_tgdim[k, .] = (n[k], Q[k])
+		hs = J(1, Q[k], 0)
+		for (i = 1; i <= n[k]; i++) {
+			bi = (select(1..Q[k], tau[i, .] :== max(tau[i, .])))[1]
+			hs[bi] = hs[bi] + 1
+		}
+		perm = ord ? order((-hs', (1::Q[k])), (1, 2)) : (1::Q[k])
+		permk[k, 1..Q[k]] = perm'
+		tau = tau[., perm]
+		hs = hs[perm]
+		__nwsbm_tgblob = __nwsbm_tgblob \ vec(tau')
+		st_matrix(pre + "bs" + strofreal(k), hs)
+	}
+	s2 = J(1, M, .)
+	for (m = 1; m <= M; m++) {
+		qa = Q[net[m, 1]]
+		qb = Q[net[m, 2]]
+		pm = colshape(out[(off + 1)::(off + qa * qb)], qb)
+		off = off + qa * qb
+		if (bvar) {
+			sb = colshape(out[(off + 1)::(off + qa * qb)], qb)
+			off = off + qa * qb
+		}
+		s2[m] = out[off + 1]
+		off = off + 1
+		// permute the blocks of the two groups (order of decreasing size)
+		pm = pm[permk[net[m, 1], 1..qa]', permk[net[m, 2], 1..qb]']
+		if (bvar) sb = sb[permk[net[m, 1], 1..qa]', permk[net[m, 2], 1..qb]']
+		st_matrix(pre + "pi" + strofreal(m), pm)
+		if (bvar) st_matrix(pre + "sg" + strofreal(m), sb)
+	}
+	for (k = 1; k <= K; k++) {
+		h = out[(off + 1)::(off + Q[k])]
+		off = off + Q[k]
+		h = h[permk[k, 1..Q[k]]']
+		st_matrix(pre + "al" + strofreal(k), h')
+	}
+	st_matrix(pre + "s2", s2)
+	st_matrix(pre + "tab", tab)
+	st_matrix(pre + "Q", Q)
+	return(best)
+}
+
 // inverse of a symmetric positive definite information matrix (missing matrix if it is singular)
 real matrix _sbm_inv(real matrix info)
 {
@@ -295,10 +487,11 @@ real matrix _sbm_inv(real matrix info)
 }
 
 // length of one plugin record
-real scalar sbm_reclen(real scalar n1, real scalar n2, real scalar q1, real scalar q2, real scalar p, real scalar bv)
+real scalar sbm_reclen(real scalar n1, real scalar n2, real scalar q1, real scalar q2, real scalar p, real scalar bv, | real scalar pc, real scalar pc2)
 {
 	real scalar l
 	l = 9 + n1 * q1 + q1 * (q2 > 0 ? q2 : q1) + q1 + p + p * p
+	if (args() > 6) l = l + pc * q1 + (q2 > 0 ? pc2 * q2 : 0)
 	if (q2 > 0) l = l + n2 * q2 + q2
 	if (bv) l = l + q1 * (q2 > 0 ? q2 : q1)
 	return(l)
@@ -318,11 +511,17 @@ real scalar SbmFit(real matrix y, real scalar directed, real scalar model, real 
 	real matrix tab, pm, info, vm, s2m
 	real rowvector hs, hs2, mx, alv, al2v, bv
 	real colvector perm
-	external real matrix __nwsbm_tau, __nwsbm_tau2
+	external real matrix __nwsbm_tau, __nwsbm_tau2, __nwsbm_xn, __nwsbm_xn2
+	real matrix Bn, Gn
+	real scalar pc, pc2
 
 	n1 = rows(y)
 	n2 = cols(y)
 	np = cols(X)
+	pc = cols(__nwsbm_xn)
+	pc2 = kind ? cols(__nwsbm_xn2) : 0
+	if (pc == 0) __nwsbm_xn = J(0, 0, .)
+	if (pc2 == 0) __nwsbm_xn2 = J(0, 0, .)
 	if (model >= 3) bvar = 1
 	if (!kind) {
 		q2min = 0
@@ -330,13 +529,13 @@ real scalar SbmFit(real matrix y, real scalar directed, real scalar model, real 
 	}
 	tot = 0
 	if (kind) {
-		for (k = qmin; k <= qmax; k++) for (l = q2min; l <= q2max; l++) tot = tot + sbm_reclen(n1, n2, k, l, np, bvar)
+		for (k = qmin; k <= qmax; k++) for (l = q2min; l <= q2max; l++) tot = tot + sbm_reclen(n1, n2, k, l, np, bvar, pc, pc2)
 	}
 	else {
-		for (k = qmin; k <= qmax; k++) tot = tot + sbm_reclen(n1, n1, k, 0, np, bvar)
+		for (k = qmin; k <= qmax; k++) tot = tot + sbm_reclen(n1, n1, k, 0, np, bvar, pc, 0)
 	}
 	nat.open()
-	out = nat.run(y, directed, model, kind, dc + 2 * bvar, qmin, qmax, q2min, q2max, seed, restarts, s2fix, threads, fast, X, tot)
+	out = nat.run(y, directed, model, kind, dc + 2 * bvar, qmin, qmax, q2min, q2max, seed, restarts, s2fix, threads, fast, X, tot, pc > 0 ? __nwsbm_xn : J(n1, 0, .), pc2 > 0 ? __nwsbm_xn2 : J(n2, 0, .))
 	nat.close()
 	nfit = kind ? (qmax - qmin + 1) * (q2max - q2min + 1) : (qmax - qmin + 1)
 	tab = J(nfit, kind ? (exact ? 8 : 7) : (exact ? 7 : 6), .)
@@ -358,7 +557,7 @@ real scalar SbmFit(real matrix y, real scalar directed, real scalar model, real 
 			best = i
 			bestoff = off
 		}
-		off = off + sbm_reclen(n1, n2, k, l, np, bvar)
+		off = off + sbm_reclen(n1, n2, k, l, np, bvar, pc, pc2)
 	}
 	qq = out[bestoff + 7]
 	qq2 = out[bestoff + 8]
@@ -399,7 +598,13 @@ real scalar SbmFit(real matrix y, real scalar directed, real scalar model, real 
 	if (bvar) {
 		if (kind) s2m = colshape(out[(off + 1)::(off + qq * qq2)], qq2)
 		else s2m = colshape(out[(off + 1)::(off + qq * qq)], qq)
+		off = off + qq * (kind ? qq2 : qq)
 	}
+	if (pc > 0) {
+		Bn = colshape(out[(off + 1)::(off + pc * qq)], qq)
+		off = off + pc * qq
+	}
+	if (pc2 > 0) Gn = colshape(out[(off + 1)::(off + pc2 * qq2)], qq2)
 	hs = J(1, qq, 0)
 	for (k = 1; k <= n1; k++) {
 		mx = __nwsbm_tau[k, .]
@@ -420,6 +625,10 @@ real scalar SbmFit(real matrix y, real scalar directed, real scalar model, real 
 		__nwsbm_tau = __nwsbm_tau[., perm]
 		alv = alv[perm]
 		hs = hs[perm]
+		if (pc > 0) {
+			Bn = Bn[., perm]
+			Bn = Bn :- Bn[., qq]
+		}
 		pm = kind ? pm[perm, .] : pm[perm, perm]
 		if (bvar) s2m = kind ? s2m[perm, .] : s2m[perm, perm]
 		if (kind) {
@@ -427,11 +636,17 @@ real scalar SbmFit(real matrix y, real scalar directed, real scalar model, real 
 			__nwsbm_tau2 = __nwsbm_tau2[., perm]
 			al2v = al2v[perm]
 			hs2 = hs2[perm]
+			if (pc2 > 0) {
+				Gn = Gn[., perm]
+				Gn = Gn :- Gn[., qq2]
+			}
 			pm = pm[., perm]
 			if (bvar) s2m = s2m[., perm]
 		}
 	}
 	st_matrix(piname, pm)
+	if (pc > 0) st_matrix("__nwsbm_Bn", Bn)
+	if (pc2 > 0) st_matrix("__nwsbm_Gn", Gn)
 	if (bvar) st_matrix("__nwsbm_S2", s2m)
 	st_matrix(alphaname, alv)
 	st_matrix(sizename, hs)
@@ -1018,6 +1233,83 @@ real scalar SbmMultiDepFit(real matrix ycat, real scalar directed, real scalar k
 	st_matrix(alphaname, alv)
 	st_matrix(sizename, hs)
 	return(qq)
+}
+
+// dependent multiplex of two-mode layers (plugin code 23): ycat = (Y1, Y2, ...) with n1 rows (mode 1) and n2 columns per layer
+real scalar SbmDep2Fit(real matrix ycat, real scalar L, real scalar kind, real rowvector q1r, real rowvector q2r, real scalar seed, real scalar restarts,
+	string scalar tabname, string scalar pre, string scalar al1name, string scalar al2name, string scalar size1name, string scalar size2name)
+{
+	class SbmNat scalar nat
+	external real matrix __nwsbm_tau, __nwsbm_tau2
+	real scalar n1, n2, l, a, b, tot, off, best, i, k, mx, nk, cells, c, Q1, Q2, ncell
+	real colvector blob, out
+	real matrix tab, t1, t2, Sg
+	real rowvector h1, h2, alv1, alv2
+
+	n1 = rows(ycat)
+	n2 = cols(ycat) / L
+	nk = kind == 0 ? 4 : L
+	blob = (SBM_PROTOCOL_NEEDED() \ n1 \ n2 \ L \ q1r[1] \ q1r[2] \ q2r[1] \ q2r[2] \ seed \ restarts \ kind)
+	for (l = 1; l <= L; l++) blob = blob \ vec(ycat[., ((l - 1) * n2 + 1)..(l * n2)]')
+	tot = 0
+	for (a = q1r[1]; a <= q1r[2]; a++) for (b = q2r[1]; b <= q2r[2]; b++) tot = tot + 7 + n1 * a + n2 * b + nk * a * b + (kind == 1 ? L * L : 0) + a + b
+	nat.open()
+	out = nat.runraw(blob, tot, 23)
+	nat.close()
+	ncell = (q1r[2] - q1r[1] + 1) * (q2r[2] - q2r[1] + 1)
+	tab = J(ncell, 7, .)
+	off = 0
+	best = .
+	mx = -1e300
+	c = 0
+	for (a = q1r[1]; a <= q1r[2]; a++) for (b = q2r[1]; b <= q2r[2]; b++) {
+		c++
+		tab[c, .] = (a, b, out[off + 1], out[off + 2], out[off + 3], out[off + 4], out[off + 5])
+		if (out[off + 1] > mx + 1e-9 * abs(mx)) {
+			mx = out[off + 1]
+			best = c
+		}
+		off = off + 7
+		if (c == best) t1 = colshape(out[(off + 1)::(off + n1 * a)], a)
+		off = off + n1 * a
+		if (c == best) t2 = colshape(out[(off + 1)::(off + n2 * b)], b)
+		off = off + n2 * b
+		if (c == best) {
+			for (l = 1; l <= nk; l++) {
+				st_matrix(pre + strofreal(kind == 0 ? l - 1 : l), colshape(out[(off + 1)::(off + a * b)], b))
+				off = off + a * b
+			}
+			if (kind == 1) {
+				st_matrix(pre + "S", colshape(out[(off + 1)::(off + L * L)], L))
+				off = off + L * L
+			}
+			alv1 = out[(off + 1)::(off + a)]'
+			off = off + a
+			alv2 = out[(off + 1)::(off + b)]'
+			off = off + b
+		}
+		else off = off + nk * a * b + (kind == 1 ? L * L : 0) + a + b
+	}
+	Q1 = tab[best, 1]
+	Q2 = tab[best, 2]
+	__nwsbm_tau = t1
+	__nwsbm_tau2 = t2
+	h1 = J(1, Q1, 0)
+	h2 = J(1, Q2, 0)
+	for (i = 1; i <= n1; i++) {
+		k = (select(1..Q1, t1[i, .] :== max(t1[i, .])))[1]
+		h1[k] = h1[k] + 1
+	}
+	for (i = 1; i <= n2; i++) {
+		k = (select(1..Q2, t2[i, .] :== max(t2[i, .])))[1]
+		h2[k] = h2[k] + 1
+	}
+	st_matrix(tabname, tab)
+	st_matrix(al1name, alv1)
+	st_matrix(al2name, alv2)
+	st_matrix(size1name, h1)
+	st_matrix(size2name, h2)
+	return(best)
 }
 
 real scalar SbmDynFit(real matrix ycat, real scalar directed, real scalar T, real scalar qmin, real scalar qmax, real scalar seed, real scalar restarts, real scalar fixedp,
