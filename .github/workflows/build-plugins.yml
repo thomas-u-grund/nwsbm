@@ -54,13 +54,23 @@ jobs:
             lib/plugins/windows/sbm_vem_windows.plugin
 
   linux:
+    # Built inside a manylinux2014 container (CentOS 7, glibc 2.17) so that the plugin loads on old
+    # distributions (Ubuntu 18.04 and later, Debian 10 and later, RHEL 7/8 and later). The container is
+    # started by hand (not with "container:") because the Node-based actions need a newer glibc than 2.17.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build Linux plugins
+      - name: Build Linux plugins (manylinux2014, glibc 2.17)
         run: |
-          cd native
-          make unix
+          docker run --rm -v "$PWD":/w -w /w/native quay.io/pypa/manylinux2014_x86_64 make unix
+      - name: Check the glibc requirement of the plugin (at most 2.17)
+        run: |
+          for f in lib/plugins/unix/*_unix.plugin; do
+            v=$(objdump -T "$f" | grep -o 'GLIBC_[0-9.]*' | sort -V | tail -1)
+            echo "$f needs $v"
+            top=$(printf '%s\n%s\n' "$v" GLIBC_2.17 | sort -V | tail -1)
+            if [ "$top" != "GLIBC_2.17" ]; then echo "ERROR: $f needs $v, more than GLIBC_2.17"; exit 1; fi
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: plugins-linux

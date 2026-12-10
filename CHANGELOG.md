@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1] - 2026-12-10
+
+### Fixed
+
+- The Linux plugin now loads on older Linux distributions (Ubuntu 18.04 and 20.04, Debian 10 and 11, RHEL 7 and 8, and later). The plugin of the previous release needed a newer system library (glibc 2.34) and failed to load on these systems. No change to the code or to any result; macOS and Windows plugins are unchanged.
+- When the plugin is missing or cannot be loaded, the error now shows Stata's own message about the load failure and tells how to compile the plugin on your own computer (`nwinstall, buildplugin(nwsbm)`, which needs a C compiler and, for nwsbm, nwcommands 3.53.1 or later; a link to the instructions on the website) instead of only asking for a reinstall.
+
 ## [1.4.0] - 2026-12-09
 
 Summary: node covariates of the block memberships, the multipartite model, and two-mode layers in the multiplex and dependent fits. nwsbm now covers all model configurations of R `sbm` 1.0.0 that are listed in the manual, with the deliberate deviations noted below.

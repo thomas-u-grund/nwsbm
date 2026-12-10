@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 1.4.0  09dec2026 author: Thomas Grund}{...}
+{* *! version 1.4.1  10dec2026 author: Thomas Grund}{...}
 
 
 {title:Title}
@@ -486,4 +486,4 @@ Then read {browse "https://nwcommands.org/nwsbm/tutorial-1-first-sbm/":nwsbm Tut
 {help nwsbmplot}, {help nwset}, {help nwrandom}
 
 {hline}
-{pstd}{it:nwsbm version 1.4.0, 9 December 2026}{p_end}{* nwversion}
+{pstd}{it:nwsbm version 1.4.1, 10 December 2026}{p_end}{* nwversion}

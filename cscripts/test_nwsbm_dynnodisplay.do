@@ -16,10 +16,11 @@ nwsbm `nets', dynamic blocks(2) seed(5) nodisplay
 log close _nd
 tempname fh
 file open `fh' using `nd', read text
+* lines starting with "> " are the wrapped continuation of a long log-file header line (long TMPDIR), not output
 local nlines 0
 file read `fh' line
 while r(eof) == 0 {
-	if trim(`"`macval(line)'"') != "" & !strpos(`"`macval(line)'"', "log") & !strpos(`"`macval(line)'"', "name:") & !strpos(`"`macval(line)'"', "opened on") & !strpos(`"`macval(line)'"', "closed on") & !strpos(`"`macval(line)'"', "-----") & substr(trim(`"`macval(line)'"'), 1, 1) != "." local ++nlines
+	if trim(`"`macval(line)'"') != "" & !strpos(`"`macval(line)'"', "log") & !strpos(`"`macval(line)'"', "name:") & !strpos(`"`macval(line)'"', "opened on") & !strpos(`"`macval(line)'"', "closed on") & !strpos(`"`macval(line)'"', "-----") & substr(trim(`"`macval(line)'"'), 1, 1) != "." & substr(`"`macval(line)'"', 1, 2) != "> " local ++nlines
 	file read `fh' line
 }
 file close `fh'

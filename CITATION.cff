@@ -6,8 +6,8 @@ authors:
   - family-names: Grund
     given-names: Thomas U.
     affiliation: RWTH Aachen University
-version: 1.4.0
-date-released: '2026-12-09'
+version: 1.4.1
+date-released: '2026-12-10'
 license: GPL-3.0-only
 preferred-citation:
   type: manual

@@ -1,5 +1,7 @@
 * Without the compiled plugin nwsbm stops with r(601) and a message; there is no Mata fallback. The package files are copied
 * to a scratch directory that has no plugins/ folder.
+* Run it in a Stata whose adopath does not contain a folder with the nwsbm plugin (for example lib/plugins/unix or a PLUS
+* folder with an installed plugin): the plugin would then be found and the test cannot pass. The repository runner is clean.
 capture program drop nwinstall
 local core : env NWCORE
 if "`core'" == "" local core "/Users/tgrund/FILES_NEW/SOFTWARE/nwcommands"
